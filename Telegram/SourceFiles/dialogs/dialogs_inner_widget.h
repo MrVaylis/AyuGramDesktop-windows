@@ -654,6 +654,7 @@ private:
 	void performDrag();
 
 	const not_null<Window::SessionController*> _controller;
+	bool _preloadingStories = false;
 
 	not_null<IndexedList*> _shownList;
 	FilterId _filterId = 0;

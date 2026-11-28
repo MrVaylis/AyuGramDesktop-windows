@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_chat_participants.h"
 #include "api/api_premium.h" // MessageMoneyRestriction.
+#include "ayu/ayu_settings.h"
 #include "base/random.h"
 #include "boxes/filters/edit_filter_chats_list.h"
 #include "settings/settings_common.h"
@@ -565,6 +566,9 @@ void PeerListStories::process(not_null<PeerListRow*> row) {
 }
 
 bool PeerListStories::handleClick(not_null<PeerData*> peer) {
+	if (AyuSettings::getInstance().disableStories()) {
+		return false;
+	}
 	const auto point = _delegate->peerListLastRowMousePosition();
 	const auto &st = _controller->computeListSt().item;
 	if (point && point->x() < st.photoPosition.x() + st.photoSize) {
@@ -616,6 +620,9 @@ void PeerListStories::applyForRow(
 		not_null<PeerListRow*> row,
 		Counts counts,
 		bool force) {
+	if (AyuSettings::getInstance().disableStories()) {
+		counts = {};
+	}
 	auto &existing = _counts[row->id()];
 	if (!force && existing == counts) {
 		return;

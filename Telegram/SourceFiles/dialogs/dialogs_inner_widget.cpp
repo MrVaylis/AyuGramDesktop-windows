@@ -115,6 +115,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <unordered_map>
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/ui/ayu_userpic.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_icons.h"
@@ -629,7 +630,10 @@ InnerWidget::InnerWidget(
 		processGlobalForceClick(globalPosition);
 	}, lifetime());
 
-	session().data().stories().incrementPreloadingMainSources();
+	if (!AyuSettings::getInstance().disableStories()) {
+		session().data().stories().incrementPreloadingMainSources();
+		_preloadingStories = true;
+	}
 
 	handleChatListEntryRefreshes();
 
@@ -4763,7 +4767,9 @@ void InnerWidget::appendToFiltered(Key key) {
 
 InnerWidget::~InnerWidget() {
 	unfreezeShownList(false);
-	session().data().stories().decrementPreloadingMainSources();
+	if (_preloadingStories) {
+		session().data().stories().decrementPreloadingMainSources();
+	}
 	clearSearchResults();
 }
 

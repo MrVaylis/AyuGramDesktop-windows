@@ -1870,7 +1870,8 @@ void TopBar::setupUserpicButton(
 						});
 					}
 				}
-			} else if (_hasStories) {
+			} else if (_hasStories
+				&& !AyuSettings::getInstance().disableStories()) {
 				controller->openPeerStories(_peer->id);
 			} else {
 				openPhoto();
@@ -4007,6 +4008,7 @@ void TopBar::setupStoryOutline(const QRect &geometry) {
 		rpl::merge(
 			rpl::single(rpl::empty_value()),
 			style::PaletteChanged(),
+			AyuSettings::getInstance().disableStoriesChanges() | rpl::to_empty,
 			_peer->session().changes().peerUpdates(
 				Data::PeerUpdate::Flag::StoriesState
 					| Data::PeerUpdate::Flag::ColorProfile

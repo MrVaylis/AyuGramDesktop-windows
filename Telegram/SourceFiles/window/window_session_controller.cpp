@@ -1831,7 +1831,8 @@ SessionController::SessionController(
 		return (folder != nullptr)
 			&& (folder == _openedFolder.current())
 			&& folder->chatsList()->indexed()->empty()
-			&& !folder->storiesCount();
+			&& (AyuSettings::getInstance().disableStories()
+				|| !folder->storiesCount());
 	}) | rpl::on_next([=](Data::Folder *folder) {
 		folder->updateChatListSortPosition();
 		closeFolder();

@@ -41,6 +41,9 @@ constexpr auto kShowChatNamesCount = 8;
 		not_null<Folder*> folder) {
 	const auto &list = folder->lastHistories();
 	if (list.empty()) {
+		if (AyuSettings::getInstance().disableStories()) {
+			return {};
+		}
 		if (const auto storiesUnread = folder->storiesUnreadCount()) {
 			return {
 				tr::lng_contacts_stories_status_new(

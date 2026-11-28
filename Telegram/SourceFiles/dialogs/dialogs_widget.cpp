@@ -367,6 +367,7 @@ Widget::Widget(
 , _scroll(this)
 , _scrollToTop(_scroll, st::dialogsToUp)
 , _stories((_layout != Layout::Child)
+	&& !AyuSettings::getInstance().disableStories()
 	? std::make_unique<Stories::List>(
 		this,
 		st::dialogsStoriesList,
@@ -1739,6 +1740,9 @@ void Widget::setupStories() {
 
 	_stories->clicks(
 	) | rpl::on_next([=](uint64 id) {
+		if (AyuSettings::getInstance().disableStories()) {
+			return;
+		}
 		const auto peerId = PeerId(int64(id));
 		const auto peer = session().data().peer(peerId);
 		if (Media::Stories::CanPostStory(peer)
@@ -1752,6 +1756,9 @@ void Widget::setupStories() {
 
 	_stories->addStoryClicks(
 	) | rpl::on_next([=](uint64 id) {
+		if (AyuSettings::getInstance().disableStories()) {
+			return;
+		}
 		const auto peer = session().data().peer(PeerId(int64(id)));
 		if (Media::Stories::CanPostStory(peer)) {
 			Media::Stories::PostStory(controller(), peer);
@@ -1798,7 +1805,8 @@ void Widget::setupAddStory() {
 	button->setAccessibleName(tr::lng_story_add_button(tr::now));
 	button->setClickedCallback([=] {
 		const auto self = session().user();
-		if (Media::Stories::CanPostStory(self)) {
+		if (!AyuSettings::getInstance().disableStories()
+			&& Media::Stories::CanPostStory(self)) {
 			Media::Stories::PostStory(controller(), self);
 		}
 	});
@@ -3953,7 +3961,8 @@ void Widget::dragMoveEvent(QDragMoveEvent *e) {
 }
 
 bool Widget::updateStoriesDrag(not_null<QDragMoveEvent*> e) {
-	if (!_stories || _stories->isHidden()) {
+	if (!_stories || _stories->isHidden()
+		|| AyuSettings::getInstance().disableStories()) {
 		return false;
 	}
 	const auto peer = session().data().peer(session().userPeerId());
@@ -3975,7 +3984,8 @@ bool Widget::updateStoriesDrag(not_null<QDragMoveEvent*> e) {
 }
 
 bool Widget::addStoryDragAccepted(not_null<QDropEvent*> e) const {
-	return _addStory->toggled()
+	return !AyuSettings::getInstance().disableStories()
+		&& _addStory->toggled()
 		&& !_addStory->isHidden()
 		&& _addStory->geometry().translated(
 			_searchControls->pos()).contains(e->pos())
@@ -4065,6 +4075,7 @@ void Widget::dropEvent(QDropEvent *e) {
 			controller()->widget()->activateWindow();
 		}
 	} else if (_stories && !_stories->isHidden()
+		&& !AyuSettings::getInstance().disableStories()
 		&& _stories->geometry().contains(e->pos())) {
 		const auto id = _stories->finishDropAt(mapToGlobal(e->pos()));
 		const auto peer = id
@@ -4738,7 +4749,8 @@ void Widget::updateAddStoryVisibility(anim::type animated) {
 	const auto showingSuggestions = !_widthAnimationCache.isNull()
 		&& _suggestions
 		&& _hidingSuggestions.empty();
-	const auto hiddenInstant = !_stories
+	const auto hiddenInstant = AyuSettings::getInstance().disableStories()
+		|| !_stories
 		|| _openedForum
 		|| showingSuggestions
 		|| _childList

@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "core/launcher.h"
 
+#include <QtCore/QUuid>
+
 #include <iterator>
 #include <signal.h>
 #include <new>
@@ -446,6 +448,19 @@ StartResult Start() {
 		LOG(("Opened '%1' for reading, the previous "
 			"AyuGram Desktop launch was not finished properly :( "
 			"Crash log size: %2").arg(ReportPath).arg(lastdump.size()));
+
+		if (!lastdump.isEmpty()) {
+			const auto directory = cWorkingDir() + u"tdata/dumps"_q;
+			const auto destination = directory + u"/report-%1.txt"_q.arg(
+				QUuid::createUuid().toString(QUuid::WithoutBraces));
+			if (!QDir().mkpath(directory)
+				|| !QFile::rename(ReportPath, destination)) {
+				LOG(("Could not preserve previous crash log '%1'.")
+					.arg(ReportPath));
+				// Сохраняем старый отчёт и продолжаем запуск без нового текстового отчёта.
+				return Started;
+			}
+		}
 
 		return lastdump;
 	}

@@ -65,8 +65,6 @@ public:
 
 	rpl::producer<> widgetUpdateRequests() const;
 
-	MTP::ProxyData sandboxProxy() const;
-
 	static Sandbox &Instance() {
 		Expects(QCoreApplication::instance() != nullptr);
 
@@ -142,8 +140,6 @@ private:
 	static bool QuitOnStartRequested;
 
 	std::unique_ptr<UpdateChecker> _updateChecker;
-
-	MTP::ProxyData _sandboxProxy;
 
 	rpl::event_stream<> _widgetUpdateRequests;
 

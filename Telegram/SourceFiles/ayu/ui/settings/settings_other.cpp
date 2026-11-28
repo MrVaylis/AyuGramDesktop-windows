@@ -36,7 +36,6 @@
 namespace Settings {
 
 using namespace Builder;
-using namespace AyuBuilder;
 
 namespace {
 

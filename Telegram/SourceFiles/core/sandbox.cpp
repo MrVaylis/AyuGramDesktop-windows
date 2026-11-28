@@ -715,7 +715,7 @@ void Sandbox::checkForQuit() {
 
 void Sandbox::refreshGlobalProxy() {
 	const auto proxy = !Core::IsAppLaunched()
-		? _sandboxProxy
+		? MTP::ProxyData()
 		: Core::App().settings().proxy().isEnabled()
 		? Core::App().settings().proxy().selected()
 		: MTP::ProxyData();
@@ -867,10 +867,6 @@ bool Sandbox::nativeEventFilter(
 
 rpl::producer<> Sandbox::widgetUpdateRequests() const {
 	return _widgetUpdateRequests.events();
-}
-
-MTP::ProxyData Sandbox::sandboxProxy() const {
-	return _sandboxProxy;
 }
 
 void Sandbox::closeApplication() {

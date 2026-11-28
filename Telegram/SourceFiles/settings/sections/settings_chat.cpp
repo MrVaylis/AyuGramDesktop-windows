@@ -1011,6 +1011,14 @@ void BuildMessagesSection(SectionBuilder &builder) {
 
 	builder.add(nullptr, [] {
 		return SearchEntry{
+			.id = u"chat/quick-action-none"_q,
+			.title = tr::lng_settings_chat_quick_action_none(tr::now),
+			.keywords = { u"none"_q, u"disable"_q, u"double"_q, u"click"_q },
+		};
+	});
+
+	builder.add(nullptr, [] {
+		return SearchEntry{
 			.id = u"chat/corner-reply"_q,
 			.title = tr::lng_settings_chat_corner_reply(tr::now),
 			.keywords = { u"corner"_q, u"reply"_q },
@@ -1595,10 +1603,16 @@ void SetupMessages(
 	const auto react = addQuick(
 		Quick::React,
 		tr::lng_settings_chat_quick_action_react(tr::now));
-	addQuick(Quick::None, tr::lng_settings_chat_quick_action_none(tr::now));
+	const auto none = addQuick(
+		Quick::None,
+		tr::lng_settings_chat_quick_action_none(tr::now));
 	if (highlights) {
 		highlights->push_back({ u"chat/quick-reaction"_q, {
 			react,
+			{ .radius = st::boxRadius },
+		} });
+		highlights->push_back({ u"chat/quick-action-none"_q, {
+			none,
 			{ .radius = st::boxRadius },
 		} });
 	}

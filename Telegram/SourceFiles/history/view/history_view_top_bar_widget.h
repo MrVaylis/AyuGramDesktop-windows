@@ -224,6 +224,8 @@ private:
 	QString _customTitleText;
 	std::unique_ptr<EmojiInteractionSeenAnimation> _emojiInteractionSeen;
 	rpl::lifetime _activeChatLifetime;
+	int _savedMessagesCount = -1;
+	rpl::lifetime _savedMessagesCountLifetime;
 
 	Ui::PeerBadge _titleBadge;
 	Ui::Text::String _title;

@@ -672,6 +672,7 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			: peer->name();
 		const auto opacity = folder ? _titleShownRatio : 1.;
 		if (opacity > 0.) {
+			const auto showCount = (_savedMessagesCount >= 0);
 			const auto textWidth = st::historySavedFont->width(text);
 			if (namewidth < textWidth) {
 				text = st::historySavedFont->elided(text, namewidth);
@@ -681,9 +682,24 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			p.setFont(st::historySavedFont);
 			p.drawTextLeft(
 				nameleft,
-				(height() - st::historySavedFont->height) / 2,
+				showCount
+					? nametop
+					: (height() - st::historySavedFont->height) / 2,
 				width(),
 				text);
+			if (showCount) {
+				const auto status = tr::lng_profile_saved_messages(
+					tr::now,
+					lt_count_decimal,
+					_savedMessagesCount);
+				p.setFont(st::dialogsTextFont);
+				p.setPen(st::historyStatusFg);
+				p.drawTextLeft(
+					statusleft,
+					statustop,
+					width(),
+					st::dialogsTextFont->elided(status, statuswidth));
+			}
 			p.setOpacity(1.);
 		}
 	} else if (_activeChat.section == Section::Replies) {
@@ -955,6 +971,8 @@ void TopBarWidget::setActiveChat(
 
 	_activeChat = activeChat;
 	_titlePeerText.clear();
+	_savedMessagesCountLifetime.destroy();
+	_savedMessagesCount = -1;
 	_back->clearState();
 	update();
 
@@ -1026,6 +1044,15 @@ void TopBarWidget::setActiveChat(
 				updateControlsVisibility();
 			}, _activeChatLifetime);
 		}
+	}
+	if (const auto history = activeChat.key.history();
+		history && history->peer->isSelf()
+		&& activeChat.section == Section::History) {
+		session().data().savedMessages().totalMessagesCountValue(
+		) | rpl::on_next([=](int count) {
+			_savedMessagesCount = count;
+			update();
+		}, _savedMessagesCountLifetime);
 	}
 	updateUnreadBadge();
 	refreshInfoButton();

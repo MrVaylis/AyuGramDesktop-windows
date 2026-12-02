@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0e8d41f..b8632fd 100644
+index 884e200..f87186a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -36,6 +36,9 @@ PRIVATE
@@ -380,7 +380,7 @@ index bb268d6..2f17087 100644
  	return static_cast<const QObject*>(this);
  }
 diff --git a/ui/effects/animations.h b/ui/effects/animations.h
-index b5501f1..221010d 100644
+index 320d22d..c795708 100644
 --- a/ui/effects/animations.h
 +++ b/ui/effects/animations.h
 @@ -16,6 +16,9 @@ namespace Ui {
@@ -581,19 +581,19 @@ index 485dce3..bca7007 100644
  		}
  #ifdef DESKTOP_APP_USE_ANGLE
 diff --git a/ui/style/style_core_font.cpp b/ui/style/style_core_font.cpp
-index 66b322a..47d3891 100644
+index 747532c..b9e3577 100644
 --- a/ui/style/style_core_font.cpp
 +++ b/ui/style/style_core_font.cpp
-@@ -23,6 +23,8 @@
- #include <glib.h>
- #endif // __has_include(<glib.h>)
+@@ -27,6 +27,8 @@
+ #include <windows.h>
+ #endif // Q_OS_WIN
  
 +#include "ayu/ayu_ui_settings.h"
 +
  void style_InitFontsResource() {
  #ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
  
-@@ -124,7 +126,11 @@ bool LoadCustomFont(const QString &filePath) {
+@@ -128,7 +130,11 @@ bool LoadCustomFont(const QString &filePath) {
  }
  
  [[nodiscard]] QString ManualMonospaceFont() {

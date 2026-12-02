@@ -9,12 +9,12 @@ from patch_prisma import main as patch_prisma
 PATCHES = (
     (
         "Telegram/lib_ui",
-        "562381f7537c60a2bec7b0fea37bdb14392bfbf3",
+        "b635328ff739f38c495601b5fc5e03688210143d",
         "patches/lib_ui.patch",
     ),
     (
         "Telegram/codegen",
-        "dbd1d53137cd581cfdbeebe93bcaf54abf55ec74",
+        "0696d380eceb19c64faeb3948f958c6bad655d04",
         "patches/ayu-codegen.patch",
     ),
 )

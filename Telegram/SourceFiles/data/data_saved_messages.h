@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "dialogs/dialogs_main_list.h"
+#include "base/timer.h"
 
 namespace Dialogs {
 struct UnreadState;
@@ -49,6 +50,7 @@ public:
 	[[nodiscard]] Main::Session &session() const;
 
 	[[nodiscard]] not_null<Dialogs::MainList*> chatsList();
+	[[nodiscard]] rpl::producer<int> totalMessagesCountValue();
 	[[nodiscard]] not_null<SavedSublist*> sublist(not_null<PeerData*> peer);
 	[[nodiscard]] SavedSublist *sublistLoaded(not_null<PeerData*> peer);
 	void requestSublist(not_null<PeerData*> peer, Fn<void()> done = nullptr);
@@ -111,6 +113,8 @@ private:
 
 	void sendLoadMore();
 	void sendLoadMoreRequests();
+	void requestTotalMessagesCount();
+	void scheduleTotalMessagesCountRefresh();
 
 	const not_null<Session*> _owner;
 	ChannelData *_parentChat = nullptr;
@@ -129,6 +133,12 @@ private:
 	mtpRequestId _loadMoreRequestId = 0;
 	mtpRequestId _pinnedRequestId = 0;
 	bool _refreshPinnedAfterRequest = false;
+	rpl::variable<int> _totalMessagesCount = -1;
+	mtpRequestId _totalCountRequestId = 0;
+	base::Timer _totalCountRefreshTimer;
+	bool _totalCountTracking = false;
+	bool _totalCountRefreshPending = false;
+	rpl::lifetime _totalCountLifetime;
 
 	SavedMessagesOffsets _offset;
 

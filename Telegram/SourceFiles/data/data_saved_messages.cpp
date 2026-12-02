@@ -34,6 +34,7 @@ constexpr auto kListFirstPerPage = 20;
 constexpr auto kLoadedSublistsMinCount = 20;
 constexpr auto kShowSublistNamesCount = 5;
 constexpr auto kStalePerRequest = 100;
+constexpr auto kTotalCountRefreshDelay = crl::time(1000);
 
 } // namespace
 
@@ -47,6 +48,7 @@ SavedMessages::SavedMessages(
 	&_owner->session(),
 	FilterId(),
 	_owner->maxPinnedChatsLimitValue(this))
+, _totalCountRefreshTimer([=] { requestTotalMessagesCount(); })
 , _loadMore([=] { sendLoadMoreRequests(); }) {
 	// We don't assign _owningHistory for my Saved Messages here,
 	// because the data structures are not ready yet.
@@ -66,6 +68,14 @@ SavedMessages::SavedMessages(
 }
 
 void SavedMessages::clear() {
+	_totalCountTracking = false;
+	_totalCountRefreshPending = false;
+	_totalCountLifetime.destroy();
+	_totalCountRefreshTimer.cancel();
+	if (const auto requestId = base::take(_totalCountRequestId)) {
+		session().api().request(requestId).cancel();
+	}
+	_totalMessagesCount = -1;
 	for (const auto &request : base::take(_sublistRequests)) {
 		if (request.second.id != _staleRequestId) {
 			owner().histories().cancelRequest(request.second.id);
@@ -150,6 +160,77 @@ Main::Session &SavedMessages::session() const {
 
 not_null<Dialogs::MainList*> SavedMessages::chatsList() {
 	return &_chatsList;
+}
+
+rpl::producer<int> SavedMessages::totalMessagesCountValue() {
+	Expects(!_parentChat);
+	if (!_totalCountTracking) {
+		_totalCountTracking = true;
+		session().changes().messageUpdates(
+			MessageUpdate::Flag::NewAdded
+			| MessageUpdate::Flag::NewMaybeAdded
+			| MessageUpdate::Flag::Destroyed
+		) | rpl::on_next([=](const MessageUpdate &update) {
+			if (update.item->history()->peer->isSelf()) {
+				scheduleTotalMessagesCountRefresh();
+			}
+		}, _totalCountLifetime);
+		owner().historyChanged() | rpl::on_next([=](not_null<History*> history) {
+			if (history->peer->isSelf()) {
+				scheduleTotalMessagesCountRefresh();
+			}
+		}, _totalCountLifetime);
+	}
+	requestTotalMessagesCount();
+	return _totalMessagesCount.value();
+}
+
+void SavedMessages::scheduleTotalMessagesCountRefresh() {
+	if (!_totalCountTracking) {
+		return;
+	} else if (_totalCountRequestId) {
+		_totalCountRefreshPending = true;
+	} else if (!_totalCountRefreshTimer.isActive()) {
+		_totalCountRefreshTimer.callOnce(kTotalCountRefreshDelay);
+	}
+}
+
+void SavedMessages::requestTotalMessagesCount() {
+	if (!_totalCountTracking || _totalCountRequestId) {
+		return;
+	}
+	_totalCountRefreshTimer.cancel();
+	const auto finish = [=] {
+		_totalCountRequestId = 0;
+		if (base::take(_totalCountRefreshPending)) {
+			scheduleTotalMessagesCountRefresh();
+		}
+	};
+	_totalCountRequestId = session().api().request(MTPmessages_GetHistory(
+		MTP_inputPeerSelf(),
+		MTP_int(0), // offset_id
+		MTP_int(0), // offset_date
+		MTP_int(0), // add_offset
+		MTP_int(1), // limit
+		MTP_int(0), // max_id
+		MTP_int(0), // min_id
+		MTP_long(0) // hash
+	)).done([=](const MTPmessages_Messages &result) {
+		const auto count = result.match(
+			[](const MTPDmessages_messages &data) {
+				return int(data.vmessages().v.size());
+			}, [](const MTPDmessages_messagesSlice &data) {
+				return data.vcount().v;
+			}, [](const MTPDmessages_channelMessages &data) {
+				return data.vcount().v;
+			}, [](const MTPDmessages_messagesNotModified &) {
+				return -1;
+			});
+		finish();
+		if (count >= 0) {
+			_totalMessagesCount = count;
+		}
+	}).fail(finish).send();
 }
 
 not_null<SavedSublist*> SavedMessages::sublist(not_null<PeerData*> peer) {
@@ -522,6 +603,7 @@ void SavedMessages::apply(const MTPDupdateSavedDialogPinned &update) {
 }
 
 void SavedMessages::applySublistDeleted(not_null<PeerData*> sublistPeer) {
+	scheduleTotalMessagesCountRefresh();
 	Tgw::ClearSublistStorage(this, sublistPeer->id);
 	const auto i = _sublists.find(sublistPeer);
 	if (i == end(_sublists)) {

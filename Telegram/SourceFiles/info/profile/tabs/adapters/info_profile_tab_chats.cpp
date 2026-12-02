@@ -196,11 +196,24 @@ private:
 rpl::producer<TextWithEntities> SavedChatsCountStatus(
 		not_null<Main::Session*> session) {
 	const auto saved = &session->data().savedMessages();
-	return saved->chatsList()->fullSize().value(
-	) | rpl::map([=](int value) {
-		return TextWithEntities{ (value || saved->chatsList()->loaded())
-			? tr::lng_filters_chats_count(tr::now, lt_count, value)
-			: tr::lng_contacts_loading(tr::now) };
+	return rpl::combine(
+		saved->chatsList()->fullSize().value(),
+		saved->totalMessagesCountValue()
+	) | rpl::map([=](int chats, int messages) {
+		const auto chatsKnown = chats || saved->chatsList()->loaded();
+		const auto chatsText = chatsKnown
+			? tr::lng_filters_chats_count(tr::now, lt_count, chats)
+			: QString();
+		if (messages < 0) {
+			return TextWithEntities{ chatsKnown
+				? chatsText
+				: tr::lng_contacts_loading(tr::now) };
+		}
+		auto text = tr::lng_profile_saved_messages(tr::now, lt_count, messages);
+		if (chatsKnown) {
+			text += u" · "_q + chatsText;
+		}
+		return TextWithEntities{ std::move(text) };
 	});
 }
 

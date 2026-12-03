@@ -114,6 +114,7 @@ private:
 	void sendLoadMore();
 	void sendLoadMoreRequests();
 	void requestTotalMessagesCount();
+	void requestTotalMessagesCountPage(MsgId offsetId, int counted);
 	void scheduleTotalMessagesCountRefresh();
 
 	const not_null<Session*> _owner;

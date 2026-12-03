@@ -35,6 +35,7 @@ constexpr auto kLoadedSublistsMinCount = 20;
 constexpr auto kShowSublistNamesCount = 5;
 constexpr auto kStalePerRequest = 100;
 constexpr auto kTotalCountRefreshDelay = crl::time(1000);
+constexpr auto kTotalCountPageSize = 100;
 
 } // namespace
 
@@ -200,6 +201,12 @@ void SavedMessages::requestTotalMessagesCount() {
 		return;
 	}
 	_totalCountRefreshTimer.cancel();
+	requestTotalMessagesCountPage(0, 0);
+}
+
+void SavedMessages::requestTotalMessagesCountPage(
+		MsgId offsetId,
+		int counted) {
 	const auto finish = [=] {
 		_totalCountRequestId = 0;
 		if (base::take(_totalCountRefreshPending)) {
@@ -208,28 +215,73 @@ void SavedMessages::requestTotalMessagesCount() {
 	};
 	_totalCountRequestId = session().api().request(MTPmessages_GetHistory(
 		MTP_inputPeerSelf(),
-		MTP_int(0), // offset_id
+		MTP_int(offsetId), // offset_id
 		MTP_int(0), // offset_date
 		MTP_int(0), // add_offset
-		MTP_int(1), // limit
+		MTP_int(offsetId ? kTotalCountPageSize : 1), // limit
 		MTP_int(0), // max_id
 		MTP_int(0), // min_id
 		MTP_long(0) // hash
 	)).done([=](const MTPmessages_Messages &result) {
+		constexpr auto unknownCount = std::numeric_limits<int>::max();
+		const auto messages = result.match(
+			[](const MTPDmessages_messagesNotModified &)
+				-> const QVector<MTPMessage>* {
+				return nullptr;
+			}, [](const auto &data) {
+				return &data.vmessages().v;
+			});
+		if (!messages) {
+			finish();
+			return;
+		}
 		const auto count = result.match(
 			[](const MTPDmessages_messages &data) {
 				return int(data.vmessages().v.size());
-			}, [](const MTPDmessages_messagesSlice &data) {
-				return data.vcount().v;
-			}, [](const MTPDmessages_channelMessages &data) {
-				return data.vcount().v;
 			}, [](const MTPDmessages_messagesNotModified &) {
 				return -1;
+			}, [](const auto &data) {
+				return data.is_inexact() ? -1 : data.vcount().v;
 			});
-		finish();
-		if (count >= 0) {
+		if (!offsetId && count >= messages->size() && count < unknownCount
+			&& (count == 0 || !messages->empty())) {
+			finish();
 			_totalMessagesCount = count;
+			return;
 		}
+		if (_totalCountRefreshPending) {
+			finish();
+			return;
+		}
+		if (messages->empty()) {
+			finish();
+			_totalMessagesCount = counted;
+			return;
+		}
+		auto nextOffset = offsetId;
+		auto ids = base::flat_set<MsgId>();
+		for (const auto &message : *messages) {
+			const auto id = IdFromMessage(message);
+			if (!IsServerMsgId(id)) {
+				finish();
+				return;
+			} else if (offsetId && id >= offsetId) {
+				continue;
+			}
+			if (!nextOffset || id < nextOffset) {
+				nextOffset = id;
+			}
+			if (message.type() != mtpc_messageEmpty) {
+				ids.insert(id);
+			}
+		}
+		const auto pageCount = int(ids.size());
+		if (nextOffset == offsetId || pageCount >= unknownCount - counted) {
+			finish();
+			return;
+		}
+		_totalCountRequestId = 0;
+		requestTotalMessagesCountPage(nextOffset, counted + pageCount);
 	}).fail(finish).send();
 }
 

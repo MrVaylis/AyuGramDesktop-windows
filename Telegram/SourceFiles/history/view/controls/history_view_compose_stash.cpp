@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "apiwrap.h"
+#include "ayu/ayu_settings.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_changes.h"
@@ -40,10 +41,17 @@ void FillStashMenu(
 		std::move(remove),
 		&st::menuIconDelete);
 	if (type != Type::Disabled && type != Type::Reminder) {
-		menu->addAction(
-			tr::lng_send_silent_message(tr::now),
-			[=] { send({ .silent = true }); },
-			&st::defaultComposeIcons.menuMute);
+		const auto &ghost = show
+			? AyuSettings::ghost(&show->session())
+			: AyuSettings::ghost();
+		const auto silentByDefault = details.silentByDefault.value_or(
+			ghost.shouldSendWithoutSound()
+				|| Api::SendOptions().sendSilent());
+		SendMenu::AddAlternateSendAction(
+			menu,
+			st::defaultComposeIcons,
+			silentByDefault,
+			send);
 	}
 	if (type == Type::Scheduled
 		|| type == Type::ScheduledToUser

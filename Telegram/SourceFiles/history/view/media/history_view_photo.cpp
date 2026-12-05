@@ -534,7 +534,7 @@ void Photo::draw(Painter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -906,7 +906,7 @@ void Photo::paintUserpicFrame(
 			p.setBrush(over ? st->msgDateImgBgOver() : st->msgDateImgBg());
 		}
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 		sti->historyFileThumbPlay.paintInCenter(p, inner);
@@ -1107,7 +1107,7 @@ void Photo::drawGrouped(
 		p.setOpacity(backOpacity * p.opacity());
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 

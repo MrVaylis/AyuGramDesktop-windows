@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
 #include "core/application.h"
+#include "data/data_changes.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/view/history_view_element.h"
@@ -156,13 +157,18 @@ struct Built {
 	QString error;
 };
 
-using MessageMemories = base::flat_map<
-	not_null<const HistoryItem*>,
-	std::shared_ptr<MessageMemory>>;
+struct SessionMemories {
+	base::flat_map<
+		not_null<const HistoryItem*>,
+		std::shared_ptr<MessageMemory>> messages;
+	base::flat_map<
+		not_null<const UserData*>,
+		std::shared_ptr<MessageMemory>> pages;
+};
 
 struct Registry {
 	std::vector<not_null<Runtime*>> list;
-	base::flat_map<not_null<Main::Session*>, MessageMemories> sessions;
+	base::flat_map<not_null<Main::Session*>, SessionMemories> sessions;
 	Fn<void()> exitRetry;
 	rpl::lifetime applicationLifetime;
 	uint64 hiddenSerial = 0;
@@ -211,8 +217,9 @@ void RememberItemHtml(
 	if (i == end(sessions)) {
 		return;
 	}
-	const auto j = i->second.find(item);
-	if (j == end(i->second)) {
+	const auto &messages = i->second.messages;
+	const auto j = messages.find(item);
+	if (j == end(messages)) {
 		return;
 	} else if (const auto media = dynamic_cast<WidgetMedia*>(item->media())) {
 		RememberHtml(*j->second, media->html());
@@ -241,8 +248,9 @@ void StoreItemMemory(
 	if (i == end(sessions)) {
 		return;
 	}
-	const auto j = i->second.find(item);
-	if (j != end(i->second)) {
+	const auto &messages = i->second.messages;
+	const auto j = messages.find(item);
+	if (j != end(messages)) {
 		StoreMemory(item, *j->second);
 	}
 }
@@ -364,12 +372,18 @@ void HostDeleter::operator()(twidget::WidgetHost *host) const {
 	return style::DevicePixelRatio() * style::Scale() / 100.;
 }
 
-[[nodiscard]] RendererSize SizeRequest(int width, double maxHeight) {
+[[nodiscard]] RendererSize SizeRequest(
+		int width,
+		double maxHeight,
+		double viewport,
+		bool page) {
 	return {
 		.width = CssFromLogical(width),
 		.maxHeight = maxHeight,
+		.viewport = page ? viewport : 0.,
 		.cardWidth = width,
 		.scale = style::Scale(),
+		.page = page,
 	};
 }
 
@@ -421,21 +435,29 @@ void ApplyTheme(
 		: std::nullopt;
 }
 
-[[nodiscard]] twidget::WidgetData HostData(not_null<HistoryItem*> item) {
-	const auto media = dynamic_cast<WidgetMedia*>(item->media());
-	if (!media) {
-		return {};
-	}
-	const auto &state = media->fields().state;
+[[nodiscard]] twidget::WidgetData HostData(const WidgetState &state) {
 	return {
 		.chatData = HostBytes(state.chatData),
 		.publicData = HostBytes(state.publicData),
 	};
 }
 
+[[nodiscard]] twidget::WidgetData HostData(not_null<HistoryItem*> item) {
+	const auto media = dynamic_cast<WidgetMedia*>(item->media());
+	return media ? HostData(media->fields().state) : twidget::WidgetData();
+}
+
+[[nodiscard]] twidget::WidgetData HostData(not_null<UserData*> bot) {
+	const auto widget = bot->botProfileWidget();
+	return widget
+		? HostData(WidgetState{ widget->chatData, widget->publicData })
+		: twidget::WidgetData();
+}
+
 [[nodiscard]] twidget::WidgetContentSafeArea HostSafeArea(
 		ContentSafeArea area) {
 	return {
+		.top = double(area.top),
 		.bottom = double(area.bottom),
 		.cornerLeft = double(area.cornerLeft),
 		.cornerRight = double(area.cornerRight),
@@ -482,6 +504,38 @@ void ApplyTheme(
 			: std::nullopt),
 		.wallet = context.wallet,
 	};
+}
+
+[[nodiscard]] twidget::WidgetContext HostPageContext(
+		const MessageContext &context,
+		not_null<UserData*> self) {
+	const auto canQuery = context.flags.canQuery;
+	const auto page = MessageContext{
+		.flags = {
+			.canQuery = canQuery,
+			.backgroundQuery = context.flags.backgroundQuery,
+		},
+		.wallet = canQuery && context.wallet,
+	};
+	auto result = HostContext(page, self);
+	result.surface = twidget::WidgetSurface::Profile;
+	return result;
+}
+
+[[nodiscard]] std::unique_ptr<const RuntimePage> TakePage(
+		RuntimeDescriptor &descriptor) {
+	const auto page = descriptor.page.has_value();
+
+	Expects(page == !descriptor.view);
+	Expects(page == !descriptor.item);
+	Expects(!page
+		|| (descriptor.page->preparing
+			&& descriptor.page->current
+			&& descriptor.page->cursorChanged));
+
+	return page
+		? std::make_unique<const RuntimePage>(std::move(*descriptor.page))
+		: nullptr;
 }
 
 // fromStdString() strips a leading U+FEFF, and the copy must be exact.
@@ -735,16 +789,30 @@ struct Runtime::Host {
 	bool watching = false;
 };
 
+template <typename Callback>
+void Runtime::EnumerateMessages(Callback &&callback) {
+	for (const auto &runtime : Runtimes().list) {
+		if (const auto item = runtime->_item) {
+			callback(runtime, not_null<HistoryItem*>(item));
+		}
+	}
+}
+
 Runtime::Runtime(RuntimeDescriptor &&descriptor)
 : _view(descriptor.view)
 , _item(descriptor.item)
+, _page(TakePage(descriptor))
 , _html(std::move(descriptor.html))
 , _context(descriptor.context)
 , _resize(std::move(descriptor.resize))
 , _repaint(std::move(descriptor.repaint))
 , _heavyChanged(std::move(descriptor.heavyChanged))
-, _bridge(std::make_unique<Bridge>(descriptor.item))
-, _memory(RememberMessage(descriptor.item, _html))
+, _bridge(_page
+	? std::make_unique<Bridge>(_page->bot, _page->widget)
+	: std::make_unique<Bridge>(not_null<HistoryItem*>(_item)))
+, _memory(_page
+	? RememberPage(_page->bot, _html)
+	: RememberMessage(not_null<HistoryItem*>(_item), _html))
 , _theme(std::make_shared<twidget::WidgetTheme>())
 , _hostTheme(_theme)
 , _contentSerial(_memory->contentSerial)
@@ -758,6 +826,7 @@ Runtime::Runtime(RuntimeDescriptor &&descriptor)
 		) | rpl::on_next([](bool hidden) {
 			Runtimes().applicationHidden = hidden;
 			PostCheck();
+			WatchersChanged();
 		}, registry.applicationLifetime);
 		EmojiRefreshes() | rpl::on_next([] {
 			for (const auto &runtime : Runtimes().list) {
@@ -766,9 +835,34 @@ Runtime::Runtime(RuntimeDescriptor &&descriptor)
 		}, registry.applicationLifetime);
 	}
 	registry.list.emplace_back(this);
+	if (_page) {
+		base::install_event_filter(_page->widget, [=](not_null<QEvent*> e) {
+			const auto type = e->type();
+			if (type == QEvent::Show || type == QEvent::Hide) {
+				PostCheck();
+				if (_host && _host->watching) {
+					WatchersChanged();
+				}
+			}
+			return base::EventFilterResult::Continue;
+		}, _pageLifetime);
+		const auto session = &_page->bot->session();
+		session->changes().peerUpdates(
+			_page->bot,
+			Data::PeerUpdate::Flag::BotProfileWidget
+		) | rpl::on_next([] {
+			PostCheck();
+		}, _pageLifetime);
+		_page->bot->botInfo->profileWidgetDataChanges(
+		) | rpl::on_next([=] {
+			_dataPending = (_host != nullptr);
+			syncPendingData();
+		}, _pageLifetime);
+	}
 }
 
 Runtime::~Runtime() {
+	_pageLifetime.destroy();
 	_windowLifetime.destroy();
 	auto &registry = Runtimes();
 	auto &list = registry.list;
@@ -833,11 +927,13 @@ void Runtime::StateChanged(
 	if (items.empty()) {
 		return;
 	}
-	for (const auto &runtime : Runtimes().list) {
-		if (runtime->_host && items.contains(runtime->_item)) {
+	EnumerateMessages([&](
+			not_null<Runtime*> runtime,
+			not_null<HistoryItem*> item) {
+		if (runtime->_host && items.contains(item)) {
 			runtime->syncHostData();
 		}
-	}
+	});
 }
 
 auto Runtime::WatchingOnScreen()
@@ -847,24 +943,39 @@ auto Runtime::WatchingOnScreen()
 	if (registry.draining || Core::Quitting()) {
 		return result;
 	}
+	EnumerateMessages([&](
+			not_null<Runtime*> runtime,
+			not_null<HistoryItem*> item) {
+		if (runtime->watchedOnScreen()) {
+			result.push_back(item);
+		}
+	});
+	return result;
+}
+
+std::vector<not_null<UserData*>> Runtime::PagesOnScreen() {
+	auto result = std::vector<not_null<UserData*>>();
+	const auto &registry = Runtimes();
+	if (registry.draining || Core::Quitting()) {
+		return result;
+	}
 	for (const auto &runtime : registry.list) {
-		if (runtime->_state == State::Live
-			&& runtime->_host
-			&& runtime->_host->watching
-			&& runtime->_live->attached()
-			&& runtime->_visible
-			&& runtime->queryVisible()) {
-			result.push_back(runtime->_item);
+		if (runtime->_page && runtime->watchedOnScreen()) {
+			result.push_back(runtime->_page->bot);
 		}
 	}
 	return result;
 }
 
 not_null<HistoryView::Element*> Runtime::view() const {
+	Expects(_view != nullptr);
+
 	return _view;
 }
 
 not_null<HistoryItem*> Runtime::item() const {
+	Expects(_item != nullptr);
+
 	return _item;
 }
 
@@ -907,7 +1018,8 @@ RendererCore *Runtime::interactive() const {
 	return ((_state == State::Live)
 		&& live
 		&& (live == core())
-		&& live->acceptsInput())
+		&& live->acceptsInput()
+		&& currentGrants())
 		? live
 		: nullptr;
 }
@@ -921,6 +1033,7 @@ void Runtime::attachView(
 		Fn<void()> resize,
 		Fn<void()> repaint,
 		Fn<void()> heavyChanged) {
+	Expects(_item != nullptr);
 	Expects(view->data() == _item);
 
 	_view = view;
@@ -991,6 +1104,17 @@ void Runtime::setSafeArea(ContentSafeArea area) {
 	syncHostSafeArea();
 }
 
+void Runtime::setViewportHeight(double height) {
+	if (_viewportHeight == height) {
+		return;
+	}
+	_viewportHeight = height;
+	syncHostViewport();
+	if (_width > 0) {
+		applySize();
+	}
+}
+
 void Runtime::laidOut(int height) {
 	const auto pending = base::take(_clientPending);
 	if (_layout.serial && (_layout.height == height)) {
@@ -1025,12 +1149,18 @@ void Runtime::setWindow(not_null<QWidget*> window) {
 	_windowLifetime.destroy();
 	_window = window.get();
 	_windowKnown = true;
-	base::install_event_filter(window, [](not_null<QEvent*> e) {
+	const auto changed = [=] {
+		PostCheck();
+		if (_host && _host->watching) {
+			WatchersChanged();
+		}
+	};
+	base::install_event_filter(window, [=](not_null<QEvent*> e) {
 		const auto type = e->type();
 		if (type == QEvent::Show
 			|| type == QEvent::Hide
 			|| type == QEvent::WindowStateChange) {
-			PostCheck();
+			changed();
 		}
 		return base::EventFilterResult::Continue;
 	}, _windowLifetime);
@@ -1039,9 +1169,9 @@ void Runtime::setWindow(not_null<QWidget*> window) {
 		&QObject::destroyed
 	) | rpl::on_next([=] {
 		_window = nullptr;
-		PostCheck();
+		changed();
 	}, _windowLifetime);
-	PostCheck();
+	changed();
 }
 
 void Runtime::painted() {
@@ -1079,6 +1209,13 @@ void Runtime::unload() {
 			_keptSerial = ++Runtimes().keptSerial;
 		}
 		TrimKept();
+	}
+}
+
+void Runtime::grantsChanged() {
+	syncPendingData();
+	if (_host && _host->watching) {
+		WatchersChanged();
 	}
 }
 
@@ -1175,48 +1312,58 @@ void Runtime::requestLog(Fn<void(const QString &text)> done) {
 	}
 }
 
+void Runtime::WatchSession(not_null<Main::Session*> session) {
+	auto &sessions = Runtimes().sessions;
+	if (sessions.contains(session)) {
+		return;
+	}
+	sessions.emplace(session, SessionMemories());
+	session->data().itemVisibilitiesUpdates(
+	) | rpl::on_next([] {
+		PostCheck();
+	}, session->lifetime());
+	session->data().itemViewRefreshRequest(
+	) | rpl::on_next([=](not_null<const HistoryItem*> refreshed) {
+		RememberItemHtml(session, refreshed);
+	}, session->lifetime());
+	session->data().itemIdChanged(
+	) | rpl::on_next([=](const Data::Session::IdChange &change) {
+		const auto changed = session->data().message(change.newId);
+		auto watching = false;
+		EnumerateMessages([&](
+				not_null<Runtime*> runtime,
+				not_null<HistoryItem*> item) {
+			watching = watching
+				|| ((item.get() == changed)
+					&& runtime->_host
+					&& runtime->_host->watching);
+		});
+		if (watching) {
+			WatchersChanged();
+		}
+		if (changed) {
+			StoreItemMemory(session, changed);
+		}
+	}, session->lifetime());
+	session->data().itemRemoved(
+	) | rpl::on_next([=](not_null<const HistoryItem*> removed) {
+		auto &registry = Runtimes();
+		const auto i = registry.sessions.find(session);
+		if (i != end(registry.sessions)) {
+			i->second.messages.remove(removed);
+		}
+	}, session->lifetime());
+	session->lifetime().add([=] {
+		Runtimes().sessions.remove(session);
+	});
+}
+
 std::shared_ptr<MessageMemory> Runtime::RememberMessage(
 		not_null<HistoryItem*> item,
 		const QByteArray &html) {
 	const auto session = &item->history()->session();
-	auto &sessions = Runtimes().sessions;
-	if (!sessions.contains(session)) {
-		session->data().itemVisibilitiesUpdates(
-		) | rpl::on_next([] {
-			PostCheck();
-		}, session->lifetime());
-		session->data().itemViewRefreshRequest(
-		) | rpl::on_next([=](not_null<const HistoryItem*> refreshed) {
-			RememberItemHtml(session, refreshed);
-		}, session->lifetime());
-		session->data().itemIdChanged(
-		) | rpl::on_next([=](const Data::Session::IdChange &change) {
-			const auto item = session->data().message(change.newId);
-			const auto watching = [&](not_null<Runtime*> runtime) {
-				return (runtime->_item.get() == item)
-					&& runtime->_host
-					&& runtime->_host->watching;
-			};
-			if (ranges::any_of(Runtimes().list, watching)) {
-				WatchersChanged();
-			}
-			if (item) {
-				StoreItemMemory(session, item);
-			}
-		}, session->lifetime());
-		session->data().itemRemoved(
-		) | rpl::on_next([=](not_null<const HistoryItem*> removed) {
-			auto &registry = Runtimes();
-			const auto i = registry.sessions.find(session);
-			if (i != end(registry.sessions)) {
-				i->second.remove(removed);
-			}
-		}, session->lifetime());
-		session->lifetime().add([=] {
-			Runtimes().sessions.remove(session);
-		});
-	}
-	auto &memory = sessions[session][item];
+	WatchSession(session);
+	auto &memory = Runtimes().sessions[session].messages[item];
 	if (!memory) {
 		memory = std::make_shared<MessageMemory>();
 		const auto stored = AutoHeight(item)
@@ -1235,15 +1382,29 @@ std::shared_ptr<MessageMemory> Runtime::RememberMessage(
 	return memory;
 }
 
+std::shared_ptr<MessageMemory> Runtime::RememberPage(
+		not_null<UserData*> bot,
+		const QByteArray &html) {
+	const auto session = &bot->session();
+	WatchSession(session);
+	auto &memory = Runtimes().sessions[session].pages[bot];
+	if (!memory) {
+		memory = std::make_shared<MessageMemory>();
+	}
+	RememberHtml(*memory, html);
+	return memory;
+}
+
 void Runtime::WalletAvailabilityChanged(not_null<Main::Session*> session) {
 	auto items = base::flat_set<not_null<HistoryItem*>>();
-	for (const auto &runtime : Runtimes().list) {
-		const auto item = runtime->_item;
+	EnumerateMessages([&](
+			not_null<Runtime*> runtime,
+			not_null<HistoryItem*> item) {
 		if (runtime->_context.flags.canQuery
 			&& (&item->history()->session() == session)) {
 			items.emplace(item);
 		}
-	}
+	});
 	for (const auto &item : items) {
 		item->history()->owner().requestItemViewRefresh(item);
 	}
@@ -1418,7 +1579,7 @@ void Runtime::ScheduleStarts() {
 			if (runtime->_state == State::Waiting) {
 				++waiting;
 			}
-			if (runtime->_visible) {
+			if (runtime->displayed()) {
 				++visibleOwned;
 			}
 		} else if (!runtime->wantsStart()) {
@@ -1480,7 +1641,7 @@ Runtime *Runtime::FindVictim() {
 	auto result = (Runtime*)nullptr;
 	for (const auto &runtime : Runtimes().list) {
 		if (runtime->heavy()
-			&& !runtime->_visible
+			&& !runtime->displayed()
 			&& (!result || runtime->_hiddenSerial < result->_hiddenSerial)) {
 			result = runtime.get();
 		}
@@ -1488,8 +1649,36 @@ Runtime *Runtime::FindVictim() {
 	return result;
 }
 
+Main::Session &Runtime::session() const {
+	return _page ? _page->bot->session() : _item->history()->session();
+}
+
+GlobalMsgId Runtime::testKey() const {
+	return _page
+		? GlobalMsgId{
+			.itemId = FullMsgId(_page->bot->id, MsgId()),
+			.sessionUniqueId = _page->bot->session().uniqueId(),
+		}
+		: _item->globalId();
+}
+
+twidget::WidgetData Runtime::hostData() const {
+	return _page ? HostData(_page->bot) : HostData(_item);
+}
+
+twidget::WidgetContext Runtime::hostContext() const {
+	const auto self = session().user();
+	return _page
+		? HostPageContext(_context, self)
+		: HostContext(_context, self);
+}
+
 bool Runtime::currentContent() const {
 	return (_memory->contentSerial == _contentSerial);
+}
+
+bool Runtime::currentGrants() const {
+	return !_page || _page->current();
 }
 
 bool Runtime::crashedOut() const {
@@ -1500,6 +1689,7 @@ bool Runtime::startable() const {
 	return (_state != State::Stopped)
 		&& (_state != State::Failed)
 		&& currentContent()
+		&& currentGrants()
 		&& !crashedOut()
 		&& !Runtimes().draining
 		&& !Core::Quitting();
@@ -1509,12 +1699,18 @@ bool Runtime::demanded() const {
 	return _request.recovery || (_request.paint != Demand::None);
 }
 
+bool Runtime::storageRetiring() const {
+	return _page
+		? StorageRetiring(_page->bot)
+		: StorageRetiring(_item);
+}
+
 bool Runtime::wantsStart() {
 	if (!demanded()
-		|| !_visible
+		|| !displayed()
 		|| heavy()
 		|| !startable()
-		|| StorageRetiring(_item)) {
+		|| storageRetiring()) {
 		_memory->waiters.remove(this);
 		return false;
 	} else if (runsDeciding()) {
@@ -1541,10 +1737,24 @@ bool Runtime::queryVisible() const {
 		|| (_windowKnown
 			&& (!_window || _window->isHidden() || _window->isMinimized()))) {
 		return false;
+	} else if (_page) {
+		return _page->widget->isVisible();
 	}
-	return _item->history()->owner().queryItemVisibility(
-		_item,
-		_view.get());
+	return _item->history()->owner().queryItemVisibility(_item, _view);
+}
+
+bool Runtime::displayed() const {
+	return _visible || (_page && _page->preparing());
+}
+
+bool Runtime::watchedOnScreen() const {
+	return (_state == State::Live)
+		&& _host
+		&& _host->watching
+		&& _live->attached()
+		&& _visible
+		&& currentGrants()
+		&& queryVisible();
 }
 
 void Runtime::recordStop(not_null<RendererCore*> renderer) {
@@ -1602,11 +1812,13 @@ void Runtime::FinishRun(
 		return;
 	}
 	for (const auto &runtime : Runtimes().list) {
-		if (runtime->_memory == memory) {
-			const auto item = runtime->_item;
+		if (runtime->_memory != memory) {
+			continue;
+		} else if (const auto item = runtime->_item) {
 			item->history()->owner().requestItemRepaint(item);
 			return;
 		}
+		runtime->_repaint();
 	}
 }
 
@@ -1763,7 +1975,7 @@ void Runtime::stopForRun(const HostedDecision &decision) {
 	retire(State::Stopped);
 	addNote(u"Stopped (fatal): "_q + _stopReason);
 	displayChanged(true);
-	if (!_visible) {
+	if (!displayed()) {
 		release();
 	}
 }
@@ -1798,7 +2010,12 @@ void Runtime::resourcesReady(
 		stopForCrashes();
 		displayChanged(true);
 		return;
-	} else if (StorageRetiring(_item)) {
+	} else if (!currentGrants()) {
+		releaseAttempt(
+			Discard::Stale,
+			u"Released, its widget changed before it started."_q);
+		return;
+	} else if (storageRetiring()) {
 		releaseAttempt(
 			Discard::Storage,
 			u"Released, an earlier sandbox is still handing over "
@@ -1823,20 +2040,24 @@ void Runtime::construct(
 	if (_cut) {
 		_live->setCut(*_cut);
 	}
-	_live->setSize(SizeRequest(_width, _maxHeight));
+	_live->setSize(sizeRequest());
 	subscribeLive();
 	_state = State::Constructing;
 	_hostVisible = _visible;
 	_hostTheme = _theme;
 	_hostSafeArea = _safeArea;
+	_hostViewportHeight = _viewportHeight;
 	auto options = DefaultHostOptions(ratio, _visible);
-	options.storage = StoredAreas(_item);
-	options.data = HostData(_item);
-	options.context = HostContext(
-		_context,
-		_item->history()->session().user());
+	options.storage = _page
+		? StoredAreas(_page->bot)
+		: StoredAreas(_item);
+	options.data = hostData();
+	options.context = hostContext();
 	options.contentSafeArea = HostSafeArea(_hostSafeArea);
-	auto storage = OpenStorageHost(_item);
+	options.viewportHeight = _hostViewportHeight;
+	auto storage = _page
+		? OpenStorageHost(_page->bot)
+		: OpenStorageHost(_item);
 	const auto id = storage.id;
 	StorageHostVisibility(id, _hostVisible);
 	const auto label = tr::lng_tgw_stopped(tr::now);
@@ -1847,7 +2068,7 @@ void Runtime::construct(
 		.platform = _live->hostedHandlers(label),
 		.wait = _live->hostedWait(),
 		.tap = Test::TapHostedWidget(
-			_item->globalId(),
+			testKey(),
 			_live->workId(),
 			*_theme,
 			&run->observe),
@@ -1858,7 +2079,7 @@ void Runtime::construct(
 		.watch = _live->hostWatchHandler(),
 		.storage = std::move(storage.commit),
 		.options = Test::OverrideWidgetHostOptions(
-			_item->globalId(),
+			testKey(),
 			std::move(options)),
 		.theme = *_theme,
 		.stoppedLabel = label.toStdString(),
@@ -1960,11 +2181,16 @@ void Runtime::constructed(
 			Discard::Stale,
 			u"Released, its storage changed before it started."_q);
 		return;
-	} else if (data != HostData(_item)) {
+	} else if (data != hostData()) {
 		// Its scripts would read the stale data ahead of setData().
 		releaseAttempt(
 			Discard::Stale,
 			u"Released, its data changed before it started."_q);
+		return;
+	} else if (!currentGrants()) {
+		releaseAttempt(
+			Discard::Stale,
+			u"Released, its widget changed before it started."_q);
 		return;
 	}
 	_host = std::make_shared<Host>(Host{
@@ -1980,14 +2206,17 @@ void Runtime::constructed(
 	_request.paint = Demand::None;
 	_request.recovery = false;
 	_request.started = true;
-	_live->setSize(SizeRequest(_width, _maxHeight));
+	_live->setSize(sizeRequest());
 	syncHostVisibility();
 	syncHostSafeArea();
-	Test::WatchWidgetHost(_item->globalId(), *_host->pointer, _live.get());
+	syncHostViewport();
+	Test::WatchWidgetHost(testKey(), *_host->pointer, _live.get());
 	if (!_live->bindHost(_host->pointer, channel)) {
 		fail(u"Could not start, the messages for its renderer overflowed "
 			"before the widget helper took them."_q);
 		return;
+	} else if (_page) {
+		watchChanged(_live.get(), true);
 	}
 	addNote(StartedNote(ChosenEnginePlace()));
 	_host->pointer->start();
@@ -2020,6 +2249,7 @@ void Runtime::retire(State state, bool keepOwnDeath) {
 				|| (height() != _shownHeight);
 		}
 	}
+	_dataPending = false;
 	if (const auto host = base::take(_host)) {
 		StorageHostRetired(host->storage);
 		Test::WidgetHostRetired(*host->pointer);
@@ -2179,7 +2409,11 @@ void Runtime::coreUpdated(
 }
 
 void Runtime::cursorChanged(not_null<RendererCore*> renderer) {
-	if (renderer.get() == _live.get()) {
+	if (renderer.get() != _live.get()) {
+		return;
+	} else if (_page) {
+		_page->cursorChanged();
+	} else {
 		_item->history()->owner().notifyViewLayoutChange(_view);
 	}
 }
@@ -2199,7 +2433,7 @@ void Runtime::coreStopped(not_null<RendererCore*> renderer, bool client) {
 		markHeight(true);
 	}
 	displayChanged(true);
-	if (!_visible) {
+	if (!displayed()) {
 		release();
 	}
 }
@@ -2247,6 +2481,9 @@ void Runtime::linkRequested(
 	if (!queryVisible()) {
 		addNote(u"Link refused, the widget is not visible."_q);
 		return;
+	} else if (!currentGrants()) {
+		addNote(u"Link refused, the page's grants changed."_q);
+		return;
 	}
 	const auto weak = base::make_weak(this);
 	const auto result = _bridge->openLink(
@@ -2270,6 +2507,13 @@ void Runtime::botRequested(
 		|| renderer->refusesHost()) {
 		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
+	} else if (_page
+		&& (!_context.flags.canQuery
+			|| !currentGrants()
+			|| ((wallet || call) && !_context.wallet))) {
+		addNote(u"Request refused, the page may not ask its bot."_q);
+		respond({ .failure = twidget::WidgetRequestFailure::NotAllowed });
+		return;
 	} else if (call) {
 		walletCalled(*call, std::move(respond));
 		return;
@@ -2283,7 +2527,7 @@ void Runtime::botRequested(
 		return;
 	}
 	// conformance runs play their bot here: the bridge refuses local messages
-	if (Test::PlayWidgetBot(_item->globalId(), data, respond, wallet)) {
+	if (Test::PlayWidgetBot(testKey(), data, respond, wallet)) {
 		return;
 	}
 	_bridge->request(data, wallet, std::move(respond));
@@ -2314,17 +2558,20 @@ void Runtime::walletCalled(
 		const twidget::WalletCall &call,
 		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond) {
 	const auto window = _window.data();
+	const auto bot = _page ? _page->bot.get() : QueryBot(_item);
 	const auto refusal = !queryVisible()
 		? u"Wallet call refused, the widget is not visible."_q
 		: !window
 		? u"Wallet call refused, the widget has no window."_q
+		: !bot
+		? u"Wallet call refused, the widget has no bot."_q
 		: QString();
 	if (!refusal.isEmpty()) {
 		addNote(refusal);
 		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
 	}
-	RunWalletCall(_item, window, call, std::move(respond));
+	RunWalletCall(_item, bot, window, call, std::move(respond));
 }
 
 void Runtime::copyRequested(
@@ -2337,6 +2584,9 @@ void Runtime::copyRequested(
 	}
 	if (!queryVisible()) {
 		addNote(u"Copy refused, the widget is not visible."_q);
+		return;
+	} else if (!currentGrants()) {
+		addNote(u"Copy refused, the page's grants changed."_q);
 		return;
 	}
 	const auto window = _window.data();
@@ -2352,14 +2602,15 @@ void Runtime::copyRequested(
 }
 
 void Runtime::watchChanged(not_null<RendererCore*> renderer, bool on) {
+	const auto watching = on || _page;
 	if (_state != State::Live
 		|| renderer.get() != _live.get()
 		|| !renderer->attached()
 		|| !_host
-		|| (_host->watching == on)) {
+		|| (_host->watching == watching)) {
 		return;
 	}
-	_host->watching = on;
+	_host->watching = watching;
 	WatchersChanged();
 }
 
@@ -2435,7 +2686,14 @@ void Runtime::ThemeDone(const std::shared_ptr<Host> &host) {
 
 void Runtime::syncHostData() {
 	if (_host) {
-		_host->pointer->setData(HostData(_item));
+		_host->pointer->setData(hostData());
+	}
+}
+
+void Runtime::syncPendingData() {
+	if (_dataPending && currentGrants()) {
+		_dataPending = false;
+		syncHostData();
 	}
 }
 
@@ -2446,8 +2704,19 @@ void Runtime::syncHostSafeArea() {
 	}
 }
 
+void Runtime::syncHostViewport() {
+	if (_host && _hostViewportHeight != _viewportHeight) {
+		_hostViewportHeight = _viewportHeight;
+		_host->pointer->setViewportHeight(_viewportHeight);
+	}
+}
+
+RendererSize Runtime::sizeRequest() const {
+	return SizeRequest(_width, _maxHeight, _viewportHeight, _page != nullptr);
+}
+
 void Runtime::applySize() {
-	const auto size = SizeRequest(_width, _maxHeight);
+	const auto size = sizeRequest();
 	if (_still) {
 		_still->setSize(size);
 	}
@@ -2485,12 +2754,14 @@ void Runtime::displayChanged(bool repaint) {
 			if (_memory->height != reported || _memory->anchor != anchor) {
 				_memory->height = reported;
 				_memory->anchor = anchor;
-				StoreMemory(_item, *_memory);
+				if (_item) {
+					StoreMemory(_item, *_memory);
+				}
 			}
 		}
 	}
 	const auto now = height();
-	const auto hidden = !_visible
+	const auto hidden = !displayed()
 		&& (_state == State::Live || _state == State::Stopped);
 	markHeight(hidden);
 	const auto resize = (_shownHeight != now);
@@ -2596,17 +2867,37 @@ int LogicalHeight(double css) {
 	return LogicalHeight(css, style::Scale());
 }
 
+int PageLogicalHeight(double css) {
+	return PageLogicalHeight(css, style::Scale());
+}
+
 int LogicalWidth(double css) {
 	return int(std::round(css * style::Scale() / 100.));
 }
 
+MessageContext PageContext(
+		not_null<UserData*>,
+		bool canQuery,
+		bool backgroundQuery) {
+	return {
+		.flags = {
+			.canQuery = canQuery,
+			.backgroundQuery = backgroundQuery,
+		},
+		.wallet = false,
+	};
+}
+
 Runtime *FindRuntime(not_null<const HistoryView::Element*> view) {
-	for (const auto &runtime : Runtimes().list) {
-		if (runtime->view().get() == view.get()) {
-			return runtime.get();
+	auto result = (Runtime*)nullptr;
+	Runtime::EnumerateMessages([&](
+			not_null<Runtime*> runtime,
+			not_null<HistoryItem*>) {
+		if (!result && (runtime->_view == view.get())) {
+			result = runtime;
 		}
-	}
-	return nullptr;
+	});
+	return result;
 }
 
 } // namespace Tgw

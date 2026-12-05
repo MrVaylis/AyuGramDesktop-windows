@@ -884,6 +884,7 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 				session().changes().peerUpdated(this, UpdateFlag::FullInfo);
 			}
 		}
+		setSpamMarked(data.is_spam());
 		using Flag = PeerBarSetting;
 		setBarSettings((data.is_add_contact() ? Flag::AddContact : Flag())
 			| (data.is_autoarchived() ? Flag::AutoArchived : Flag())
@@ -906,7 +907,8 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 			| (data.is_business_bot_can_reply()
 				? Flag::BusinessBotCanReply
 				: Flag())
-			| (data.vbot_inviter_id() ? Flag::HasBotInviter : Flag()));
+			| (data.vbot_inviter_id() ? Flag::HasBotInviter : Flag())
+			| (data.is_spam() ? Flag::Spam : Flag()));
 		if (_barSettings.current() == wasSettings
 			&& (wasBotInviter != botInviter() || wasBotOwner != botOwner())) {
 			session().changes().peerUpdated(this, UpdateFlag::BarSettings);
@@ -940,6 +942,26 @@ void PeerData::setBarSettings(PeerBarSettings which) {
 	if (_barSettings.current() != wasSettings) {
 		session().changes().peerUpdated(this, UpdateFlag::BarSettings);
 	}
+}
+
+bool PeerData::isSpamMarked() const {
+	return _spamMarked != 0;
+}
+
+void PeerData::setSpamMarked(bool marked) {
+	if (isSpamMarked() != marked) {
+		_spamMarked = marked ? 1 : 0;
+		_notSpamRequestId = 0;
+		session().changes().peerUpdated(this, UpdateFlag::SpamMark);
+	}
+}
+
+mtpRequestId PeerData::notSpamRequestId() const {
+	return _notSpamRequestId;
+}
+
+void PeerData::setNotSpamRequestId(mtpRequestId requestId) {
+	_notSpamRequestId = requestId;
 }
 
 int PeerData::paysPerMessage() const {

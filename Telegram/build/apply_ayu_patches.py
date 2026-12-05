@@ -9,7 +9,7 @@ from patch_prisma import main as patch_prisma
 PATCHES = (
     (
         "Telegram/lib_ui",
-        "b635328ff739f38c495601b5fc5e03688210143d",
+        "8d99d9802b75d615edd0a0a2095cd8b3fd664695",
         "patches/lib_ui.patch",
     ),
     (

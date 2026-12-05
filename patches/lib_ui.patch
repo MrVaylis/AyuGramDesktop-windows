@@ -1,11 +1,11 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 884e200..f87186a 100644
+index 35a6b4f..67b871b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -36,6 +36,9 @@ PRIVATE
      fonts/fonts.qrc
      qt_conf/win.qrc
- 
+
 +    ayu/ayu_ui_settings.cpp
 +    ayu/ayu_ui_settings.h
 +
@@ -116,22 +116,22 @@ index 28095c2..f005ec6 100644
 @@ -113,8 +113,8 @@ noContactsHeight: 100px;
  noContactsFont: font(fsize);
  noContactsColor: windowSubTextFg;
- 
+
 -activeFadeInDuration: 500;
 -activeFadeOutDuration: 3000;
 +activeFadeInDuration: 400;
 +activeFadeOutDuration: 2000;
- 
+
  smallCloseIcon: icon {{ "simple_close", smallCloseIconFg }};
  smallCloseIconOver: icon {{ "simple_close", smallCloseIconFgOver }};
 diff --git a/ui/colors.palette b/ui/colors.palette
-index e2ba0d6..de66484 100644
+index a93498f..94fb0cc 100644
 --- a/ui/colors.palette
 +++ b/ui/colors.palette
-@@ -168,9 +168,9 @@ introBg: windowBg; // login background
+@@ -169,9 +169,9 @@ introBg: windowBg; // login background
  introTitleFg: windowBoldFg; // login title text
  introDescriptionFg: windowSubTextFg; // login description text
- 
+
 -introCoverTopBg: #0f89d0; // intro gradient top (from)
 -introCoverBottomBg: #39b0f0; // intro gradient bottom (to)
 -introCoverIconsFg: #5ec6ff; // intro cloud graphics
@@ -146,9 +146,9 @@ index bb268d6..2f17087 100644
 --- a/ui/effects/animations.cpp
 +++ b/ui/effects/animations.cpp
 @@ -12,6 +12,21 @@
- 
+
  #include <QtCore/QPointer>
- 
+
 +#ifdef Q_OS_WIN
 +#include "base/platform/win/base_windows_safe_library.h"
 +
@@ -169,7 +169,7 @@ index bb268d6..2f17087 100644
  #include <rpl/filter.h>
 @@ -24,13 +39,148 @@ namespace Animations {
  namespace {
- 
+
  constexpr auto kAnimationTick = crl::time(1000) / st::universalDuration;
 +#ifdef Q_OS_WIN
 +// A frame's update request evaluates animations unless a tick just did,
@@ -178,12 +178,12 @@ index bb268d6..2f17087 100644
 +#else // Q_OS_WIN
  constexpr auto kIgnoreUpdatesTimeout = crl::time(4);
 +#endif // Q_OS_WIN
- 
+
  Manager *ManagerInstance = nullptr;
  bool ScheduleWithInvokeQueued = false;
- 
+
  } // namespace
- 
+
 +#ifdef Q_OS_WIN
 +// Ticks wait for the display's vblank on a thread of their own. Qt's precise
 +// timers fired on the 15.6ms system tick on Windows 11, even with
@@ -315,7 +315,7 @@ index bb268d6..2f17087 100644
 +
  void Basic::start() {
  	Expects(ManagerInstance != nullptr);
- 
+
 @@ -184,8 +334,17 @@ void Manager::schedule() {
  			_forceImmediateUpdate = false;
  			updateQueued();
@@ -338,7 +338,7 @@ index bb268d6..2f17087 100644
 @@ -200,6 +359,43 @@ void Manager::schedule() {
  	}
  }
- 
+
 +#ifdef Q_OS_WIN
 +// Ticks keep a steady cadence at the refresh rate. Counting the period from
 +// the last update let every update between ticks (the paint's own, or one
@@ -385,12 +385,12 @@ index 320d22d..c795708 100644
 +++ b/ui/effects/animations.h
 @@ -16,6 +16,9 @@ namespace Ui {
  namespace Animations {
- 
+
  class Manager;
 +#ifdef Q_OS_WIN
 +class VBlankTicker;
 +#endif // Q_OS_WIN
- 
+
  class Basic final {
  public:
 @@ -225,9 +228,17 @@ private:
@@ -402,7 +402,7 @@ index 320d22d..c795708 100644
 +	[[nodiscard]] bool requestVBlankTick();
 +#endif // Q_OS_WIN
  	not_null<const QObject*> delayedCallGuard() const;
- 
+
  	crl::time _lastUpdateTime = 0;
 +#ifdef Q_OS_WIN
 +	float64 _nextTick = 0.;
@@ -442,7 +442,7 @@ index fd2a4d4..c841480 100644
 +		_startHeight = -1;
 +	}
  }
- 
+
  auto PanelAnimation::computeState(float64 dt, float64 opacity) const
 diff --git a/ui/image/image_prepare.cpp b/ui/image/image_prepare.cpp
 index a5a5faa..01acd43 100644
@@ -453,7 +453,7 @@ index a5a5faa..01acd43 100644
  #include "styles/palette.h"
  #include "styles/style_basic.h"
 +#include "ayu/ayu_ui_settings.h"
- 
+
  #include <zlib.h>
  #include <QtCore/QFile>
 @@ -599,7 +600,8 @@ ReadResult Read(ReadArgs &&args) {
@@ -496,7 +496,7 @@ index 3e5feee..253367a 100644
  	Ellipse,
 +	AyuUserpic,
  };
- 
+
  namespace Images {
 diff --git a/ui/integration.cpp b/ui/integration.cpp
 index 29b59a4..f5e561f 100644
@@ -505,7 +505,7 @@ index 29b59a4..f5e561f 100644
 @@ -96,6 +96,9 @@ rpl::producer<> Integration::forcePopupMenuHideRequests() {
  	return rpl::never<rpl::empty_value>();
  }
- 
+
 +void Integration::preparePopupMenu(not_null<QWidget*>) {
 +}
 +
@@ -518,10 +518,10 @@ index 07b8779..a96e04e 100644
 +++ b/ui/integration.h
 @@ -70,6 +70,7 @@ public:
  	// 	const ClickContext &context);
- 
+
  	[[nodiscard]] virtual rpl::producer<> forcePopupMenuHideRequests();
 +	virtual void preparePopupMenu(not_null<QWidget*> widget);
- 
+
  	[[nodiscard]] virtual QString phraseContextCopyText();
  	[[nodiscard]] virtual QString phraseContextCopyEmail();
 diff --git a/ui/layers/layers.style b/ui/layers/layers.style
@@ -530,11 +530,11 @@ index 433128b..84a89af 100644
 +++ b/ui/layers/layers.style
 @@ -35,7 +35,7 @@ Box {
  }
- 
+
  boxDuration: 200;
 -boxRadius: 8px;
 +boxRadius: 6px;
- 
+
  boxButtonFont: font(boxFontSize semibold);
  defaultBoxButtonTextStyle: TextStyle(semiboldTextStyle) {
 diff --git a/ui/platform/win/ui_windows_direct_manipulation.cpp b/ui/platform/win/ui_windows_direct_manipulation.cpp
@@ -587,15 +587,15 @@ index 747532c..b9e3577 100644
 @@ -27,6 +27,8 @@
  #include <windows.h>
  #endif // Q_OS_WIN
- 
+
 +#include "ayu/ayu_ui_settings.h"
 +
  void style_InitFontsResource() {
  #ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
- 
+
 @@ -128,7 +130,11 @@ bool LoadCustomFont(const QString &filePath) {
  }
- 
+
  [[nodiscard]] QString ManualMonospaceFont() {
 +	const auto monoFont = AyuUiSettings::getMonoFont().isEmpty()
 +		? u"Cascadia Mono"_q
@@ -632,9 +632,9 @@ index 256b889..457ecb0 100644
 +		});
  	}
  }
- 
+
 diff --git a/ui/text/text.h b/ui/text/text.h
-index 42680eb..fa45279 100644
+index 4df8ff1..344d36e 100644
 --- a/ui/text/text.h
 +++ b/ui/text/text.h
 @@ -226,6 +226,7 @@ struct QuotePaintCache {
@@ -644,7 +644,7 @@ index 42680eb..fa45279 100644
 +	QColor bg2;
  	QColor icon;
  };
- 
+
 diff --git a/ui/text/text_entity.h b/ui/text/text_entity.h
 index 7638211..94f6663 100644
 --- a/ui/text/text_entity.h
@@ -659,11 +659,11 @@ index 7638211..94f6663 100644
 +	[[nodiscard]] bool isLocal() const {
 +		return _local;
 +	}
- 
+
  	void extendToLeft(int extent) {
  		_offset -= extent;
 @@ -174,6 +180,7 @@ public:
- 
+
  private:
  	EntityType _type = EntityType::Invalid;
 +	bool _local = false;
@@ -677,7 +677,7 @@ index d3f12ab..92d62ca 100644
 @@ -202,6 +202,10 @@ TextWithEntities StrikeOut(const QString &text) {
  	return WithSingleEntity(text, EntityType::StrikeOut);
  }
- 
+
 +TextWithEntities Code(const QString &text) {
 +    return WithSingleEntity(text, EntityType::Code);
 +}
@@ -704,7 +704,7 @@ index df0dc58..8515f13 100644
 @@ -16,7 +16,28 @@
  #include <QtGui/QtEvents>
  #include <QtCore/QtMath>
- 
+
 +#include "ayu/ayu_ui_settings.h"
 +
  namespace Ui {
@@ -727,7 +727,7 @@ index df0dc58..8515f13 100644
 +}
 +
 +} // namespace
- 
+
  AbstractCheckView::AbstractCheckView(int duration, bool checked, Fn<void()> updateCallback)
  : _duration(duration)
 @@ -37,7 +58,8 @@ void AbstractCheckView::setChecked(bool checked, anim::type animated) {
@@ -742,15 +742,15 @@ index df0dc58..8515f13 100644
  	if (changed) {
 @@ -76,7 +98,7 @@ ToggleView::ToggleView(
  }
- 
+
  QSize ToggleView::getSize() const {
 -	return QSize(2 * _st->border + _st->diameter + _st->width, 2 * _st->border + _st->diameter);
 +	return QSize(2 * _st->border + SwitchDiameter(_st) + _st->width, 2 * _st->border + SwitchDiameter(_st));
  }
- 
+
  void ToggleView::setStyle(const style::Toggle &st) {
 @@ -89,14 +111,20 @@ void ToggleView::paint(QPainter &p, int left, int top, int outerWidth) {
- 
+
  	PainterHighQualityEnabler hq(p);
  	auto toggled = currentAnimationValue();
 -	auto fullWidth = _st->diameter + _st->width;
@@ -765,7 +765,7 @@ index df0dc58..8515f13 100644
 +	auto bgRect = style::rtlrect(left + SwitchShift(_st), top + SwitchShift(_st), fullWidth - 2 * SwitchShift(_st), innerDiameter, outerWidth);
 +	auto fgRect = style::rtlrect(toggleLeft, top, SwitchDiameter(_st), SwitchDiameter(_st), outerWidth);
  	auto fgBrush = anim::brush(_st->untoggledFg, _st->toggledFg, toggled);
- 
+
 +	auto fgRectF = QRectF(fgRect);
 +	if (AyuUiSettings::isMaterialSwitches()) {
 +		const auto ayuToggleAnim = anim::interpolateToF(_st->animPadding, 0, toggled);
@@ -781,7 +781,7 @@ index df0dc58..8515f13 100644
  	p.setBrush(anim::brush(_st->untoggledBg, _st->toggledBg, toggled));
 -	p.drawEllipse(fgRect);
 +	p.drawEllipse(fgRectF);
- 
+
  	if (_locked || _st->xsize > 0) {
  		p.setPen(Qt::NoPen);
 @@ -127,8 +155,8 @@ void ToggleView::paintXV(QPainter &p, int left, int top, int outerWidth, float64
@@ -831,7 +831,7 @@ index f72ffc5..5269582 100644
 +			.apply = [=](int value) { applyScrollTo(value); },
 +			.clamp = [=](int value) { return willScrollTo(value); },
 +		});
- 
+
  	_bar->visibleFromDragged(
  	) | rpl::on_next([=](int from) {
 +		_wheelScroll->stop();
@@ -887,7 +887,7 @@ index f72ffc5..5269582 100644
  	}
 @@ -1181,6 +1207,7 @@ bool ElasticScroll::filterOutTouchEvent(QEvent *e) {
  }
- 
+
  void ElasticScroll::handleTouchEvent(QTouchEvent *e) {
 +	_wheelScroll->stop();
  	if (!e->touchPoints().isEmpty()) {
@@ -900,20 +900,20 @@ index f0ba4d9..557ea38 100644
 @@ -343,6 +343,8 @@ private:
  	int _contentBottomInset = 0;
  	ScrollState _state;
- 
+
 +	std::unique_ptr<DiscreteScrollAnimation> _wheelScroll;
 +
  	base::Timer _touchTimer;
  	base::Timer _touchScrollTimer;
  	QPoint _touchStart;
 diff --git a/ui/widgets/popup_menu.cpp b/ui/widgets/popup_menu.cpp
-index 8a2ffc7..227690c 100644
+index 6a41ea2..4529d61 100644
 --- a/ui/widgets/popup_menu.cpp
 +++ b/ui/widgets/popup_menu.cpp
 @@ -92,6 +92,17 @@ void RestoreChildren(const std::vector<ChildState> &states) {
  	}
  }
- 
+
 +[[nodiscard]] QWidget *SubmenuParent(not_null<QWidget*> menu) {
 +#ifdef Q_OS_WIN
 +	// With Qt 6 on Windows a submenu window owned by the menu window
@@ -926,36 +926,50 @@ index 8a2ffc7..227690c 100644
 +}
 +
  } // namespace
- 
+
  struct PopupMenu::SubmenuAim {
-@@ -135,7 +146,7 @@ PopupMenu::PopupMenu(QWidget *parent, QMenu *menu, const style::PopupMenu &st)
- 		if (const auto submenu = action->menu()) {
- 			_submenus.emplace(
- 				action,
--				base::make_unique_q<PopupMenu>(this, submenu, st)
-+				base::make_unique_q<PopupMenu>(SubmenuParent(this), submenu, st)
- 			).first->second->deleteOnHide(false);
+@@ -133,7 +144,10 @@ PopupMenu::PopupMenu(QWidget *parent, QMenu *menu, const style::PopupMenu &st)
+ 			if (const auto submenu = action->menu()) {
+ 				attachSubmenu(
+ 					item,
+-					base::make_unique_q<PopupMenu>(this, submenu, st));
++					base::make_unique_q<PopupMenu>(
++						SubmenuParent(this),
++						submenu,
++						st));
+ 			}
  		}
  	}
-@@ -192,7 +203,7 @@ not_null<PopupMenu*> PopupMenu::ensureSubmenu(
+@@ -184,7 +198,9 @@ not_null<PopupMenu*> PopupMenu::ensureSubmenu(
+ 	if (j != end(_submenus)) {
+ 		return j->second.get();
  	}
- 	const auto result = _submenus.emplace(
- 		action,
--		base::make_unique_q<PopupMenu>(this, st)
-+		base::make_unique_q<PopupMenu>(SubmenuParent(this), st)
- 	).first->second.get();
- 	result->deleteOnHide(false);
- 	return result;
-@@ -331,7 +342,7 @@ not_null<QAction*> PopupMenu::addAction(
- 	// in init() and demotes the submenu to a plain child widget. Such a widget
- 	// has no windowHandle() after createWinId(), so prepareGeometryFor() can't
- 	// show it.
--	saved->setParent(this, saved->windowFlags());
-+	saved->setParent(SubmenuParent(this), saved->windowFlags());
- 	saved->deleteOnHide(false);
+-	return attachSubmenu(action, base::make_unique_q<PopupMenu>(this, st));
++	return attachSubmenu(
++		action,
++		base::make_unique_q<PopupMenu>(SubmenuParent(this), st));
+ }
+
+ not_null<PopupMenu*> PopupMenu::attachSubmenu(
+@@ -324,14 +340,9 @@ not_null<Menu::Action*> PopupMenu::addAction(
+ 		const style::icon *icon,
+ 		const style::icon *iconOver) {
+ 	const auto action = _menu->addAction(text, nullptr, icon, iconOver);
+-	// Reparent under the menu itself (like ensureSubmenu and the QMenu
+-	// constructor do), so the submenu window gets this menu's window as
+-	// its transient parent, but keep the window flags: the single-argument
+-	// QWidget::setParent() resets them, which strips the Qt::Popup type set
+-	// in init() and demotes the submenu to a plain child widget. Such a widget
+-	// has no windowHandle() after createWinId(), so prepareGeometryFor() can't
+-	// show it.
+-	submenu->setParent(this, submenu->windowFlags());
++	// Перегрузка setParent() без флагов сбрасывает Qt::Popup,
++	// превращая подменю в дочерний виджет без windowHandle().
++	submenu->setParent(SubmenuParent(this), submenu->windowFlags());
+ 	attachSubmenu(action, base::unique_qptr<PopupMenu>(submenu.release()));
  	return action;
  }
-@@ -859,6 +870,9 @@ void PopupMenu::showStarted() {
+@@ -854,6 +865,9 @@ void PopupMenu::showStarted() {
  		if (weak) {
  			startShowAnimation();
  		}
@@ -965,7 +979,7 @@ index 8a2ffc7..227690c 100644
  		return;
  	} else if (!_hiding) {
  		return;
-@@ -1213,6 +1227,7 @@ void PopupMenu::showPrepared(TriggeredSource source) {
+@@ -1208,6 +1222,7 @@ void PopupMenu::showPrepared(TriggeredSource source) {
  	if (::Platform::IsWindows()) {
  		ForceFullRepaintSync(this);
  	}
@@ -998,11 +1012,11 @@ index 67ff1f9..0dd3291 100644
 @@ -18,8 +18,16 @@
  #include <QtGui/QScreen>
  #include <QtGui/QWindow>
- 
+
 +#include <cmath>
 +
  namespace Ui {
- 
+
 +namespace {
 +// Critically damped: from rest a notch peaks in speed after 1 / omega ms
 +// and settles within about 7 / omega ms, without overshooting.
@@ -1015,7 +1029,7 @@ index 67ff1f9..0dd3291 100644
 @@ -57,6 +65,71 @@ int ComputeScrollTo(
  	return scToFrom;
  }
- 
+
 +DiscreteScrollAnimation::DiscreteScrollAnimation(Callbacks callbacks)
 +: _callbacks(std::move(callbacks))
 +, _animation([=](crl::time now) { return step(now); }) {
@@ -1082,7 +1096,7 @@ index 67ff1f9..0dd3291 100644
 +	_lastApplied = -1;
 +}
  // flick scroll taken from http://qt-project.org/doc/qt-4.8/demos-embedded-anomaly-src-flickcharm-cpp.html
- 
+
  ScrollShadow::ScrollShadow(ScrollArea *parent, const style::ScrollArea *st)
 @@ -442,6 +515,20 @@ ScrollArea::ScrollArea(
  		_touchTimer.setCallback([=] { _touchRightButton = true; });
@@ -1103,7 +1117,7 @@ index 67ff1f9..0dd3291 100644
 +			},
 +		});
  }
- 
+
  void ScrollArea::touchDeaccelerate(int32 elapsed) {
 @@ -622,6 +709,7 @@ bool ScrollArea::viewportEvent(QEvent *e) {
  	} else if (e->type() == QEvent::Wheel) {
@@ -1129,7 +1143,7 @@ index 67ff1f9..0dd3291 100644
  }
 @@ -671,6 +766,7 @@ bool ScrollArea::filterOutTouchEvent(QEvent *e) {
  }
- 
+
  void ScrollArea::touchEvent(QTouchEvent *e) {
 +	_wheelScroll->stop();
  	if (!e->touchPoints().isEmpty()) {
@@ -1137,22 +1151,22 @@ index 67ff1f9..0dd3291 100644
  		_touchPos = e->touchPoints().cbegin()->screenPos().toPoint();
 @@ -960,6 +1056,9 @@ bool ScrollArea::focusNextPrevChild(bool next) {
  }
- 
+
  void ScrollArea::setMovingByScrollBar(bool movingByScrollBar) {
 +	if (movingByScrollBar) {
 +		_wheelScroll->stop();
 +	}
  	_movingByScrollBar = movingByScrollBar;
  }
- 
+
 diff --git a/ui/widgets/scroll_area.h b/ui/widgets/scroll_area.h
 index a05ab78..6025e19 100644
 --- a/ui/widgets/scroll_area.h
 +++ b/ui/widgets/scroll_area.h
 @@ -46,6 +46,32 @@ struct ScrollToRequest {
- 
+
  };
- 
+
 +class DiscreteScrollAnimation final {
 +public:
 +	struct Callbacks {
@@ -1185,7 +1199,7 @@ index a05ab78..6025e19 100644
 @@ -246,6 +272,8 @@ private:
  	object_ptr<ScrollShadow> _topShadow, _bottomShadow;
  	int _horizontalValue, _verticalValue;
- 
+
 +	std::unique_ptr<DiscreteScrollAnimation> _wheelScroll;
 +
  	bool _touchEnabled = false;
@@ -1237,9 +1251,9 @@ index 078cd86..4038787 100644
  	startOpacity: 0.2;
  	opacityDuration: 0.3;
 @@ -993,7 +998,7 @@ defaultPopupMenu: PopupMenu {
- 
+
  	menu: defaultMenu;
- 
+
 -	radius: 8px;
 +	radius: 6px;
  	duration: 150;
@@ -1263,9 +1277,9 @@ index 0d4ff39..5580368 100644
 --- a/ui/wrap/slide_wrap.h
 +++ b/ui/wrap/slide_wrap.h
 @@ -58,6 +58,9 @@ public:
- 
+
  	QMargins getMargins() const override;
- 
+
 +	// I don't care about this being public
 +	anim::transition ease = anim::linear;
 +

@@ -16,7 +16,8 @@ UserData *QueryBot(not_null<HistoryItem*> item) {
 }
 
 void RunWalletCall(
-		not_null<HistoryItem*> item,
+		HistoryItem *item,
+		not_null<UserData*> bot,
 		not_null<QWidget*> window,
 		const twidget::WalletCall &call,
 		Fn<void(const twidget::WidgetRequestOutcome&)> respond) {

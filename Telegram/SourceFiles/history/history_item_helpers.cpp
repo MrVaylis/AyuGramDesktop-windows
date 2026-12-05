@@ -637,10 +637,10 @@ bool ShouldSendSilent(
 		const Api::SendOptions &options) {
 	const auto &ghost = AyuSettings::ghost(&peer->session());
 	if (ghost.shouldSendWithoutSound()) {
-		return !options.silent;
+		return options.silent.value_or(true);
 	}
 
-	return options.silent
+	return options.sendSilent()
 		|| (peer->isBroadcast()
 			&& peer->owner().notifySettings().silentPosts(peer))
 		|| (peer->session().supportMode()

@@ -180,7 +180,6 @@ public:
 		const Section &section,
 		int keysWidth);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 private:
@@ -198,7 +197,6 @@ private:
 	const Ui::Text::String _title;
 	std::vector<PreparedRow> _rows;
 	int _textWidth = 0;
-	const not_null<QAction*> _dummyAction;
 
 };
 
@@ -212,8 +210,7 @@ SectionItem::SectionItem(
 , _st(st)
 , _legend(legend)
 , _keysWidth(keysWidth)
-, _title(*legend.titleStyle, section.title)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get())) {
+, _title(*legend.titleStyle, section.title) {
 	setPointerCursor(false);
 	auto textWidth = 0;
 	for (const auto &row : section.rows) {
@@ -243,10 +240,6 @@ SectionItem::SectionItem(
 	parent->widthValue() | rpl::on_next([=](int width) {
 		resize(width, contentHeight());
 	}, lifetime());
-}
-
-not_null<QAction*> SectionItem::action() const {
-	return _dummyAction;
 }
 
 bool SectionItem::isEnabled() const {

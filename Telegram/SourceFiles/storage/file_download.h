@@ -108,6 +108,7 @@ public:
 	bool setFileName(const QString &filename); // set filename for loaders to cache
 	void permitLoadFromCloud();
 	void increaseLoadSize(int64 size, bool autoLoading);
+	void decodeImageInBackground();
 
 	void start();
 	void cancel();
@@ -140,8 +141,9 @@ protected:
 		Loaded,
 	};
 
-	void decodeImageAndFinish();
 	void readImage() const;
+	void decodeImageAndFinish();
+	void notifyFinished();
 
 	bool checkForOpen();
 	bool tryLoadLocal();
@@ -173,6 +175,8 @@ protected:
 	QString _filename;
 	QFile _file;
 	bool _fileIsOpen = false;
+	bool _decodeImageInBackground = false;
+	mutable bool _imageRead = false;
 
 	LoadToCacheSetting _toCache;
 	LoadFromCloudSetting _fromCloud;

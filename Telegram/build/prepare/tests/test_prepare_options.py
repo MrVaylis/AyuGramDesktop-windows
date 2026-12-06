@@ -26,7 +26,9 @@ def functions(platform='win64', options=()):
             types.SimpleNamespace(stdout='Python 3.12.10')),
     )
     constant_names = {'rustToolchain', 'tlottieRevision',
-                      'walletEngineRevision', 'macBreakpadBuild'}
+                      'walletEngineRevision', 'macBreakpadBuild',
+                      'tinyasrRevision', 'tinylidRevision', 'tmathRevision',
+                      'tmarkdownRevision'}
     for node in TREE.body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
@@ -52,6 +54,14 @@ def stage_commands(platform, options=()):
 
 
 class PrepareOptionsTests(unittest.TestCase):
+    def test_libiconv_verifies_checksum_before_extraction(self):
+        commands = dict(stage_commands('mac'))['libiconv']
+        self.assertNotIn('ftp://', commands)
+        self.assertIn('https://ftp.gnu.org/gnu/libiconv/', commands)
+        self.assertIn('3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8', commands)
+        self.assertLess(commands.index('shasum -a 256 -c -'),
+                        commands.index('tar -xvzf'))
+
     def test_release_only_has_no_debug_builds(self):
         debug_command = re.compile(
             r'^.*(?:--(?:build|install).*--config Debug|Configuration=Debug|'

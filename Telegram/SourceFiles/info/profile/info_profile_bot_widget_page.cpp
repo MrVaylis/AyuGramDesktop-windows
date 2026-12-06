@@ -43,7 +43,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "wallet/wallet_panel.h"
 #include "window/themes/window_theme.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
@@ -102,10 +101,9 @@ constexpr auto kMaxOpenHold = crl::time(950);
 }
 
 [[nodiscard]] rpl::producer<> EligibilityChanges(
-		not_null<UserData*> bot,
-		bool wallet) {
+		not_null<UserData*> bot) {
 	const auto session = &bot->session();
-	auto result = rpl::merge(
+	return rpl::merge(
 		session->changes().peerUpdates(
 			bot,
 			(Data::PeerUpdate::Flag::BotProfileWidget
@@ -113,12 +111,6 @@ constexpr auto kMaxOpenHold = crl::time(950);
 		) | rpl::to_empty,
 		session->appConfig().ignoredRestrictionReasonsChanges(
 		) | rpl::to_empty);
-	if (!wallet) {
-		return result;
-	}
-	return rpl::merge(
-		std::move(result),
-		Wallet::AvailableValue(session) | rpl::skip(1) | rpl::to_empty);
 }
 
 [[nodiscard]] bool MayStart(
@@ -307,8 +299,7 @@ void WatchBotWidgetChanges(
 		});
 	};
 	EligibilityChanges(
-		user,
-		page && page->widget.canQuery
+		user
 	) | rpl::on_next(post, content->lifetime());
 }
 
@@ -375,8 +366,7 @@ void BotWidgetPage::setupBody() {
 		return bodyEvent(e);
 	}, lifetime());
 	EligibilityChanges(
-		_bot,
-		_widget.canQuery
+		_bot
 	) | rpl::on_next([=] {
 		_runtime->grantsChanged();
 		syncInput();

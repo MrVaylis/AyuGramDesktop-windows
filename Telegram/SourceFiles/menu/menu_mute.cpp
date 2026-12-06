@@ -169,7 +169,8 @@ MentionsMuteItem::MentionsMuteItem(
 : Ui::Menu::Action(
 	parent,
 	st,
-	Ui::CreateChild<QAction>(parent.get()),
+	QString(),
+	nullptr,
 	nullptr,
 	nullptr)
 , _itemIconPosition(st.itemIconPosition)
@@ -185,7 +186,7 @@ MentionsMuteItem::MentionsMuteItem(
 }
 
 void MentionsMuteItem::setDisabled(bool disabled) {
-	action()->setText(disabled
+	setText(disabled
 		? tr::ayu_EnableMentions(tr::now)
 		: tr::ayu_DisableMentions(tr::now));
 	if (_inited && disabled == _isDisabled) {
@@ -617,13 +618,11 @@ void FillMentionsMenu(
 		auto item = base::make_unique_q<IconWithText>(
 			menu->menu(),
 			st,
-			Ui::Menu::CreateAction(
-				menu->menu().get(),
-				tr::ayu_MentionsMenuDurationAny(
-					tr::now,
-					lt_duration,
-					Ui::FormatMuteFor(muteFor)),
-				callback),
+			tr::ayu_MentionsMenuDurationAny(
+				tr::now,
+				lt_duration,
+				Ui::FormatMuteFor(muteFor)),
+			callback,
 			&st::menuIconMuteForAny,
 			&st::menuIconMuteForAny);
 		item->setData(Ui::FormatMuteForTiny(muteFor), iconTextPosition);

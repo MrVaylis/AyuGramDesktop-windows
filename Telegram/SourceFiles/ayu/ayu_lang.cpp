@@ -14,6 +14,22 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
+#include <QSaveFile>
+
+namespace {
+
+constexpr auto kMaxLanguageBytes = 8 * 1024 * 1024;
+
+bool IsSafeLanguageId(const QString &id) {
+	// Идентификатор используется в URL и имени файла кэша.
+	static const auto pattern = QRegularExpression(
+		u"\\A(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Za-z0-9_-]{1,128}\\z"_q,
+		QRegularExpression::CaseInsensitiveOption);
+	return pattern.match(id).hasMatch();
+}
+
+} // namespace
 
 // hard-coded languages
 std::map<QString, QString> langMapping = {
@@ -63,7 +79,9 @@ QString AyuLanguage::getCacheDir() const {
 }
 
 QString AyuLanguage::getCachePath(const QString &langId) const {
-	return getCacheDir() + langId + u".json"_q;
+	return IsSafeLanguageId(langId)
+		? getCacheDir() + langId + u".json"_q
+		: QString();
 }
 
 void AyuLanguage::applyBundledLanguage() {
@@ -118,10 +136,10 @@ void AyuLanguage::loadCachedLanguage() {
 	}
 	auto finalLangPackId = langMapping.contains(langPackId) ? langMapping[langPackId] : langPackId;
 
-	if (finalLangPackId.isEmpty()) {
+	if (!IsSafeLanguageId(finalLangPackId)) {
 		finalLangPackId = langPackBaseId;
 	}
-	if (finalLangPackId.isEmpty()) {
+	if (!IsSafeLanguageId(finalLangPackId)) {
 		return;
 	}
 
@@ -129,15 +147,18 @@ void AyuLanguage::loadCachedLanguage() {
 	QFile file(cachePath);
 	if (!file.exists()) {
 		const auto basePath = getCachePath(langPackBaseId);
-		if (!QFile::exists(basePath)) {
+		if (basePath.isEmpty() || !QFile::exists(basePath)) {
 			return;
 		}
 		file.setFileName(basePath);
 	}
 
 	if (file.open(QIODevice::ReadOnly)) {
-		const auto data = file.readAll();
+		const auto data = file.read(kMaxLanguageBytes + 1);
 		file.close();
+		if (data.size() > kMaxLanguageBytes) {
+			return;
+		}
 
 		QJsonParseError error{};
 		const auto doc = QJsonDocument::fromJson(data, &error);
@@ -149,14 +170,17 @@ void AyuLanguage::loadCachedLanguage() {
 }
 
 void AyuLanguage::saveCachedLanguage(const QByteArray &json, const QString &langId) {
+	const auto cachePath = getCachePath(langId);
+	if (cachePath.isEmpty() || json.size() > kMaxLanguageBytes) {
+		return;
+	}
 	const auto cacheDir = getCacheDir();
 	QDir().mkpath(cacheDir);
 
-	const auto cachePath = getCachePath(langId);
-	QFile file(cachePath);
-	if (file.open(QIODevice::WriteOnly)) {
-		file.write(json);
-		file.close();
+	QSaveFile file(cachePath);
+	if (file.open(QIODevice::WriteOnly)
+		&& file.write(json) == json.size()
+		&& file.commit()) {
 		LOG(("Cached AyuGram language: %1").arg(langId));
 	}
 }
@@ -175,6 +199,10 @@ void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 	_currentLangId = !finalLangPackId.isEmpty()
 		? finalLangPackId
 		: !baseId.isEmpty() ? baseId : u"en"_q;
+	if (!IsSafeLanguageId(_currentLangId)) {
+		_currentLangId = IsSafeLanguageId(baseId) ? baseId : u"en"_q;
+		needFallback = true;
+	}
 
 	if (Core::App().settings().proxy().isEnabled()) {
 		const auto proxy = Core::App().settings().proxy().selected();
@@ -194,6 +222,13 @@ void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	req.setTransferTimeout(15000);
 	_chkReply = networkManager.get(req);
+	const auto reply = _chkReply;
+	reply->setReadBufferSize(kMaxLanguageBytes + 1);
+	connect(reply, &QIODevice::readyRead, this, [reply] {
+		if (reply->bytesAvailable() > kMaxLanguageBytes) {
+			reply->abort();
+		}
+	});
 	connect(_chkReply, &QNetworkReply::finished, this, &AyuLanguage::fetchFinished);
 }
 
@@ -206,12 +241,17 @@ void AyuLanguage::fetchFinished() {
 	const auto baseId = Lang::GetInstance().baseId();
 	const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 	if (status == 404 && !needFallback
-		&& !baseId.isEmpty() && baseId != _currentLangId) {
+		&& IsSafeLanguageId(baseId) && baseId != _currentLangId) {
 		fetchLanguage(QString(), baseId);
 		return;
 	}
 	if (reply->error() != QNetworkReply::NoError) {
 		fetchError(reply->error());
+		return;
+	}
+	if (status < 200 || status >= 300
+		|| reply->bytesAvailable() > kMaxLanguageBytes) {
+		fetchError(QNetworkReply::UnknownContentError);
 		return;
 	}
 	const auto result = reply->readAll().trimmed();

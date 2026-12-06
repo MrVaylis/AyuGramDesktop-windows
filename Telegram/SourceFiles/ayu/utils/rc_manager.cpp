@@ -15,6 +15,7 @@ namespace {
 constexpr auto kPrimaryUrl = "https://update.ayugram.one/rc/current/desktop2";
 constexpr auto kExteraUrl = "https://api.exteragram.app/api/v1/profiles/compact";
 constexpr auto kFetchTimeout = 15 * 1000;
+constexpr auto kMaxResponseBytes = 16 * 1024 * 1024;
 
 }
 
@@ -59,19 +60,19 @@ void RCManager::sendRequest() {
 	auto request = QNetworkRequest(QUrl(url));
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 	request.setTransferTimeout(kFetchTimeout);
-	_reply = _manager->get(request);
-	connect(_reply,
-			&QNetworkReply::finished,
-			[=]
-			{
-				gotResponse();
-			});
-	connect(_reply,
-			&QNetworkReply::errorOccurred,
-			[=](auto e)
-			{
-				gotFailure(e);
-			});
+	const auto reply = _manager->get(request);
+	_reply = reply;
+	reply->setReadBufferSize(kMaxResponseBytes + 1);
+	connect(reply, &QIODevice::readyRead, this, [reply] {
+		if (reply->bytesAvailable() > kMaxResponseBytes) {
+			reply->abort();
+		}
+	});
+	connect(reply, &QNetworkReply::finished, this, [this, reply] {
+		if (_reply == reply) {
+			gotResponse();
+		}
+	});
 }
 
 bool RCManager::tryRetryWithExteraFallback() {
@@ -87,6 +88,18 @@ bool RCManager::tryRetryWithExteraFallback() {
 
 void RCManager::gotResponse() {
 	if (!_reply) {
+		return;
+	}
+	const auto error = _reply->error();
+	const auto status = _reply->attribute(
+		QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	if (error != QNetworkReply::NoError
+		|| status < 200 || status >= 300
+		|| _reply->bytesAvailable() > kMaxResponseBytes) {
+		clearSentRequest();
+		gotFailure(error != QNetworkReply::NoError
+			? error
+			: QNetworkReply::UnknownContentError);
 		return;
 	}
 
@@ -230,8 +243,7 @@ void RCManager::clearSentRequest() {
 	if (!reply) {
 		return;
 	}
-	disconnect(reply, &QNetworkReply::finished, nullptr, nullptr);
-	disconnect(reply, &QNetworkReply::errorOccurred, nullptr, nullptr);
+	disconnect(reply, nullptr, this, nullptr);
 	reply->abort();
 	reply->deleteLater();
 }

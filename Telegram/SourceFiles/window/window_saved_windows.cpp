@@ -58,6 +58,7 @@ constexpr auto kMaxSavedChats = 64;
 constexpr auto kMaxClosedWindows = 16;
 constexpr auto kVersion = 4;
 constexpr auto kColumnsFormat = qint32(1);
+constexpr auto kChatScrollFormat = qint32(1);
 constexpr auto kColumnsPresent = qint32(1);
 constexpr auto kColumnsTabbed = qint32(2);
 constexpr auto kColumnsInfo = qint32(4);
@@ -245,6 +246,68 @@ struct StoredColumns {
 	};
 }
 
+void WriteChatScroll(
+		QDataStream &stream,
+		const std::optional<Data::MessageScrollPosition> &scroll) {
+	const auto position = scroll.value_or(Data::MessageScrollPosition());
+	stream << quint64(position.item.fullId.peer.value)
+		<< qint64(position.item.fullId.msg.bare)
+		<< qint32(position.item.date)
+		<< qint32(position.shift);
+}
+
+[[nodiscard]] std::optional<Data::MessageScrollPosition> ReadChatScroll(
+		QDataStream &stream) {
+	auto peer = quint64();
+	auto msg = qint64();
+	auto date = qint32();
+	auto shift = qint32();
+	stream >> peer >> msg >> date >> shift;
+	const auto item = Data::MessagePosition{
+		.fullId = FullMsgId(PeerId(BareId(peer)), MsgId(msg)),
+		.date = date,
+	};
+	if (item == Data::MaxMessagePosition) {
+		return Data::MessageScrollPosition{ item, 0 };
+	} else if (peer
+		&& IsServerMsgId(item.fullId.msg)
+		&& date > 0
+		&& shift >= -QWIDGETSIZE_MAX
+		&& shift <= QWIDGETSIZE_MAX) {
+		return Data::MessageScrollPosition{ item, shift };
+	}
+	return std::nullopt;
+}
+
+using StoredChatScroll = std::vector<
+	std::optional<Data::MessageScrollPosition>>;
+
+[[nodiscard]] std::vector<StoredChatScroll> ReadStoredChatScroll(
+		QDataStream &stream,
+		const std::vector<int> &chatCounts) {
+	if (stream.atEnd()) {
+		return {};
+	}
+	auto format = qint32();
+	stream >> format;
+	if (format != kChatScrollFormat) {
+		return {};
+	}
+	auto result = std::vector<StoredChatScroll>();
+	result.reserve(chatCounts.size());
+	for (const auto count : chatCounts) {
+		auto &positions = result.emplace_back();
+		positions.reserve(count);
+		for (auto i = 0; i != count; ++i) {
+			positions.push_back(ReadChatScroll(stream));
+		}
+	}
+	if (stream.status() != QDataStream::Ok) {
+		return {};
+	}
+	return result;
+}
+
 [[nodiscard]] QByteArray Serialize(const std::vector<SavedWindow> &list) {
 	auto result = QByteArray();
 	{
@@ -289,6 +352,12 @@ struct StoredColumns {
 				<< stored.thirdColumnWidth
 				<< stored.thirdSectionExtendedBy;
 		}
+		stream << kChatScrollFormat;
+		for (const auto &window : list) {
+			for (const auto &chat : window.chats) {
+				WriteChatScroll(stream, chat.scroll);
+			}
+		}
 	}
 	return result;
 }
@@ -312,8 +381,10 @@ struct StoredColumns {
 	}
 	auto result = std::vector<SavedWindow>();
 	auto rawIndices = std::vector<int>();
+	auto chatCounts = std::vector<int>();
 	result.reserve(count);
 	rawIndices.reserve(count);
+	chatCounts.reserve(count);
 	for (auto i = 0; i != count; ++i) {
 		auto accountIndex = qint32();
 		auto userPeer = quint64();
@@ -422,6 +493,7 @@ struct StoredColumns {
 		if (stream.status() != QDataStream::Ok) {
 			return {};
 		}
+		chatCounts.push_back(chatsCount);
 		if (NeedsThread(window.type) && !window.thread.valid()) {
 			continue;
 		}
@@ -430,10 +502,18 @@ struct StoredColumns {
 	}
 	const auto stored = ReadStoredColumns(stream, count);
 	if (!stored.empty()) {
+		const auto scroll = ReadStoredChatScroll(stream, chatCounts);
 		for (auto i = 0, size = int(result.size()); i != size; ++i) {
+			const auto index = rawIndices[i];
 			result[i].columns = ColumnsFromStored(
-				stored[rawIndices[i]],
+				stored[index],
 				result[i].position);
+			if (!scroll.empty()) {
+				auto &chats = result[i].chats;
+				for (auto j = 0, count = int(chats.size()); j != count; ++j) {
+					chats[j].scroll = scroll[index][j];
+				}
+			}
 		}
 	}
 	return result;
@@ -1680,6 +1760,7 @@ void SavedWindows::replayChats(
 		MsgId rootId;
 		MsgId msgId;
 		SavedChatSection section = SavedChatSection::Chat;
+		std::optional<Data::MessageScrollPosition> scroll;
 	};
 	auto entries = std::vector<Entry>();
 	const auto count = int(step.data.chats.size());
@@ -1696,6 +1777,8 @@ void SavedWindows::replayChats(
 			&& entries.back().thread == thread
 			&& entries.back().rootId == rootId
 			&& entries.back().section == section) {
+			entries.back().msgId = saved.msgId;
+			entries.back().scroll = saved.scroll;
 			continue;
 		}
 		if (plain) {
@@ -1707,7 +1790,13 @@ void SavedWindows::replayChats(
 				}
 			}
 		}
-		entries.push_back({ thread, rootId, saved.msgId, section });
+		entries.push_back({
+			.thread = thread,
+			.rootId = rootId,
+			.msgId = saved.msgId,
+			.section = section,
+			.scroll = saved.scroll,
+		});
 	}
 	const auto alreadyShown = (step.data.type == SeparateType::Chat)
 		|| (step.data.type == SeparateType::SavedSublist);
@@ -1717,7 +1806,8 @@ void SavedWindows::replayChats(
 			&& !entries.front().rootId
 			&& entries.front().section == SavedChatSection::Chat
 			&& entries.front().thread == windowThread
-			&& !entries.front().msgId)) {
+			&& !entries.front().msgId
+			&& !entries.front().scroll)) {
 		return;
 	}
 	const auto &first = entries.front();
@@ -1747,20 +1837,18 @@ void SavedWindows::replayChats(
 			makeParams(SectionShow::Way::ClearStack));
 	}
 	for (auto i = 0, size = int(entries.size()); i != size; ++i) {
-		const auto params = makeParams((i || overWindowChat)
+		auto params = makeParams((i || overWindowChat)
 			? SectionShow::Way::Forward
 			: SectionShow::Way::ClearStack);
-		const auto thread = entries[i].thread;
-		const auto msgId = entries[i].msgId
-			? entries[i].msgId
-			: ShowAtUnreadMsgId;
-		if (entries[i].section == SavedChatSection::Pinned) {
+		const auto &entry = entries[i];
+		const auto thread = entry.thread;
+		if (entry.section == SavedChatSection::Pinned) {
 			controller->showSection(
 				std::make_shared<HistoryView::PinnedMemento>(
 					thread,
-					entries[i].msgId),
+					entry.msgId),
 				params);
-		} else if (entries[i].section == SavedChatSection::Scheduled) {
+		} else if (entry.section == SavedChatSection::Scheduled) {
 			if (const auto topic = thread->asTopic()) {
 				controller->showSection(
 					std::make_shared<HistoryView::ScheduledMemento>(topic),
@@ -1770,33 +1858,52 @@ void SavedWindows::replayChats(
 					std::make_shared<HistoryView::ScheduledMemento>(history),
 					params);
 			}
-		} else if (entries[i].section == SavedChatSection::AdminLog) {
+		} else if (entry.section == SavedChatSection::AdminLog) {
 			if (const auto channel = thread->peer()->asChannel()) {
 				controller->showSection(
 					std::make_shared<AdminLog::SectionMemento>(channel),
 					params);
 			}
-		} else if (const auto topic = thread->asTopic()) {
-			auto memento = std::make_shared<HistoryView::ChatMemento>(
-				HistoryView::ChatViewId{
-					.history = topic->history(),
-					.repliesRootId = topic->rootId(),
-				},
-				msgId);
-			memento->setFromTopic(topic);
-			memento->setSilentMissingMessage(true);
-			controller->showSection(std::move(memento), params);
-		} else if (const auto rootId = entries[i].rootId) {
-			auto memento = std::make_shared<HistoryView::ChatMemento>(
-				HistoryView::ChatViewId{
-					.history = thread->owningHistory(),
-					.repliesRootId = rootId,
-				},
-				msgId);
-			memento->setSilentMissingMessage(true);
-			controller->showSection(std::move(memento), params);
 		} else {
-			controller->showThread(thread, msgId, params);
+			const auto topic = thread->asTopic();
+			const auto sublist = thread->asSublist();
+			const auto rootId = topic ? topic->rootId() : entry.rootId;
+			const auto history = thread->owningHistory();
+			const auto migrated = history->migrateFrom();
+			if (const auto scroll = entry.scroll) {
+				const auto peer = scroll->item.fullId.peer;
+				const auto inMigratedHistory = !rootId
+					&& !sublist
+					&& migrated
+					&& (peer == migrated->peer->id);
+				if (scroll->item == Data::MaxMessagePosition
+					|| peer == history->peer->id
+					|| inMigratedHistory) {
+					params.savedChatScroll = scroll;
+				}
+			}
+			const auto msgId = (!params.savedChatScroll && entry.msgId)
+				? entry.msgId
+				: ShowAtUnreadMsgId;
+			if (rootId || sublist) {
+				auto memento = std::make_shared<HistoryView::ChatMemento>(
+					HistoryView::ChatViewId{
+						.history = history,
+						.repliesRootId = rootId,
+						.sublist = sublist,
+					},
+					msgId);
+				if (topic) {
+					memento->setFromTopic(topic);
+				}
+				if (params.savedChatScroll) {
+					memento->restoreScrollPosition(*params.savedChatScroll);
+				}
+				memento->setSilentMissingMessage(true);
+				controller->showSection(std::move(memento), params);
+			} else {
+				controller->showThread(thread, msgId, params);
+			}
 		}
 	}
 }

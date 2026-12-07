@@ -141,6 +141,8 @@ public:
 		const Window::SectionShow &params) override;
 	bool sameTypeAs(not_null<Window::SectionMemento*> memento) override;
 	std::shared_ptr<Window::SectionMemento> createMemento() override;
+	[[nodiscard]] auto scrollPositionForSave() const
+		-> std::optional<Data::MessageScrollPosition>;
 	bool showMessage(
 		PeerId peerId,
 		const Window::SectionShow &params,
@@ -615,6 +617,7 @@ private:
 	InfoTooltip _topToast;
 
 	FullMsgId _lastShownAt;
+	std::optional<Data::MessageScrollPosition> _pendingSavedScroll;
 	std::shared_ptr<Data::HistoryHeldMessages> _newsHeld;
 	HistoryView::CornerButtons _cornerButtons;
 	std::unique_ptr<Controls::StashManager> _stash;
@@ -719,6 +722,18 @@ public:
 	[[nodiscard]] not_null<ListMemento*> list() {
 		return &_list;
 	}
+	void setSavedScrollPosition(
+			std::optional<Data::MessageScrollPosition> position) {
+		_savedScrollPosition = position;
+	}
+	[[nodiscard]] auto savedScrollPosition() const
+		-> std::optional<Data::MessageScrollPosition> {
+		return _savedScrollPosition;
+	}
+	void restoreScrollPosition(Data::MessageScrollPosition position);
+	[[nodiscard]] bool restoringSavedScroll() const {
+		return _restoringSavedScroll;
+	}
 	[[nodiscard]] MsgId highlightId() const {
 		return _highlightId;
 	}
@@ -742,6 +757,8 @@ private:
 	const MsgId _highlightId = 0;
 	const MessageHighlightId _highlight;
 	ListMemento _list;
+	std::optional<Data::MessageScrollPosition> _savedScrollPosition;
+	bool _restoringSavedScroll = false;
 	std::shared_ptr<Data::RepliesList> _replies;
 	QVector<FullMsgId> _replyReturns;
 	FullMsgId _originId;

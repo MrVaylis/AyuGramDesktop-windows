@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_msg_id.h"
+
 namespace Data {
 
 enum class LoadDirection : char {
@@ -62,6 +64,11 @@ constexpr auto MaxMessagePosition = MessagePosition{
 constexpr auto UnreadMessagePosition = MessagePosition{
 	.fullId = FullMsgId(PeerId(), ShowAtUnreadMsgId),
 	.date = MinDate,
+};
+
+struct MessageScrollPosition {
+	MessagePosition item;
+	int shift = 0;
 };
 
 struct MessagesSlice {

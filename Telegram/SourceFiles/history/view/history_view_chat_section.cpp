@@ -244,6 +244,16 @@ void ChatMemento::setFromTopic(not_null<Data::ForumTopic*> topic) {
 	}
 }
 
+void ChatMemento::restoreScrollPosition(
+		Data::MessageScrollPosition position) {
+	_restoringSavedScroll = true;
+	_savedScrollPosition = position;
+	_list.setAroundPosition(position.item);
+	_list.setScrollTopState((position.item == Data::MaxMessagePosition)
+		? ListMemento::ScrollTopState()
+		: position);
+}
+
 void ChatMemento::setFromHistory(not_null<History*> history) {
 	const auto migrated = history->migrateFrom();
 	const auto scrollTopState = [&]() -> std::optional<ListMemento::ScrollTopState> {
@@ -4072,9 +4082,10 @@ void ChatWidget::showAtPosition(
 	if (!params.fromNews) {
 		cancelNewsReconcile();
 	}
-	if (mode() == Mode::History) {
+	if (mode() == Mode::History || _pendingSavedScroll) {
 		_inner->overrideInitialScroll(nullptr);
 	}
+	_pendingSavedScroll.reset();
 	_lastShownAt = position.fullId;
 	controller()->setActiveChatEntry(activeChat());
 	const auto ignore = params.silentMissingMessage
@@ -4195,6 +4206,8 @@ bool ChatWidget::showInternal(
 				_composeControls->applyDraft(
 					ComposeControls::FieldHistoryAction::NewEntry);
 				refreshSuggestFromDraft();
+			} else if (logMemento->restoringSavedScroll()) {
+				restoreState(logMemento);
 			} else if ((mode() == Mode::History)
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
@@ -4256,6 +4269,28 @@ std::shared_ptr<Window::SectionMemento> ChatWidget::createMemento() {
 	auto result = std::make_shared<ChatMemento>(_id);
 	saveState(result.get());
 	return result;
+}
+
+auto ChatWidget::scrollPositionForSave() const
+-> std::optional<Data::MessageScrollPosition> {
+	if (_pendingSavedScroll) {
+		return _pendingSavedScroll;
+	}
+	if (!_inner || !_scroll) {
+		return std::nullopt;
+	}
+	if (_scroll->scrollTop() >= _scroll->scrollTopMax()
+		&& _inner->loadedAtBottomKnown()
+		&& _inner->loadedAtBottom()) {
+		return Data::MessageScrollPosition{ Data::MaxMessagePosition, 0 };
+	}
+	ListMemento state;
+	_inner->saveState(&state);
+	const auto position = state.scrollTopState();
+	return (position.item.fullId.peer
+		&& IsServerMsgId(position.item.fullId.msg))
+		? std::make_optional(position)
+		: std::nullopt;
 }
 
 bool ChatWidget::showMessage(
@@ -4435,6 +4470,11 @@ void ChatWidget::saveState(not_null<ChatMemento*> memento) {
 	memento->setReplies(_replies);
 	memento->setReplyReturns(_cornerButtons.replyReturns());
 	_inner->saveState(memento->list());
+	if (_pendingSavedScroll) {
+		memento->restoreScrollPosition(*_pendingSavedScroll);
+		return;
+	}
+	memento->setSavedScrollPosition(scrollPositionForSave());
 	saveHistoryScrollState(*memento->list());
 }
 
@@ -4596,9 +4636,12 @@ void ChatWidget::cancelNewsReconcile() {
 }
 
 void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
-	if (mode() == Mode::History) {
+	if (mode() == Mode::History
+		|| _pendingSavedScroll
+		|| memento->restoringSavedScroll()) {
 		_inner->overrideInitialScroll(nullptr);
 	}
+	_pendingSavedScroll.reset();
 	if (auto replies = memento->getReplies()) {
 		setReplies(std::move(replies));
 	} else if (!_replies && _repliesRootId) {
@@ -4607,7 +4650,8 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	_cornerButtons.setReplyReturns(memento->replyReturns());
 
 	// Custom initial scroll for post comments, from "Discussion started".
-	if (!memento->highlightId()
+	if (!memento->restoringSavedScroll()
+		&& !memento->highlightId()
 		&& _repliesRoot
 		&& _repliesRoot->isDiscussionPost()
 		&& _replies->computeInboxReadTillFull() == MsgId(1)) {
@@ -4625,7 +4669,16 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 			return true;
 		});
 	}
-	if (mode() == Mode::History
+	if (memento->restoringSavedScroll()) {
+		_pendingSavedScroll = memento->savedScrollPosition();
+		_inner->overrideInitialScroll([=] {
+			const auto position = base::take(_pendingSavedScroll);
+			if (position && position->item == Data::MaxMessagePosition) {
+				listScrollTo(_scroll->scrollTopMax());
+			}
+			return true;
+		});
+	} else if (mode() == Mode::History
 		&& !memento->highlightId()
 		&& (memento->list()->aroundPosition() == Data::MaxMessagePosition)
 		&& !memento->list()->scrollTopState().item) {

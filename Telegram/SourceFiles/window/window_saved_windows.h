@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "core/core_settings.h"
+#include "data/data_messages.h"
 #include "data/data_msg_id.h"
 #include "data/data_peer_id.h"
 #include "window/window_separate_id.h"
@@ -48,6 +49,7 @@ struct SavedChat {
 	uint64 monoforumAccessHash = 0;
 	MsgId msgId = 0;
 	SavedChatSection section = SavedChatSection::Chat;
+	std::optional<Data::MessageScrollPosition> scroll;
 
 	[[nodiscard]] bool valid() const {
 		return (peer != 0);

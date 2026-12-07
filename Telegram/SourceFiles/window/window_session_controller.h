@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "data/data_messages.h"
 #include "dialogs/dialogs_key.h"
 #include "mtproto/sender.h"
 #include "settings/settings_type.h"
@@ -205,6 +206,7 @@ struct SectionShow {
 	int highlightPartOffsetHint = 0;
 	int highlightTodoItemId = 0;
 	std::optional<TimeId> videoTimestamp;
+	std::optional<Data::MessageScrollPosition> savedChatScroll;
 	Way way = Way::Forward;
 	anim::type animated = anim::type::normal;
 	anim::activation activation = anim::activation::normal;

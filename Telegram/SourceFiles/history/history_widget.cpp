@@ -3630,6 +3630,8 @@ void HistoryWidget::showHistory(
 					setMsgId(showAtMsgId, params);
 					firstLoadMessages();
 					doneShow();
+				} else if (params.savedChatScroll) {
+					_showAtMsgParams = params;
 				}
 			} else {
 				_history->forgetScrollState();
@@ -3656,17 +3658,27 @@ void HistoryWidget::showHistory(
 						).arg(Logs::b(_history->loadedAtBottom())
 						).arg(showAtMsgId.bare));
 
-					const auto to = countInitialScrollTop();
-					const auto item = getItemFromHistoryOrMigrated(
-						_showAtMsgId);
-					animatedScrollToY(
-						std::clamp(to, 0, _scroll->scrollTopMax()),
-						item,
-						(item || (to == ScrollMax))
-							? Tgw::ListScroll::Placement(
-								this,
-								item ? item->fullId() : FullMsgId())
-							: nullptr);
+					if (params.savedChatScroll) {
+						if (hasPendingResizedItems()) {
+							updateListSize();
+						}
+						_scrollToAnimation.stop();
+						const auto to = countInitialScrollTop();
+						synteticScrollToY(
+							std::clamp(to, 0, _scroll->scrollTopMax()));
+					} else {
+						const auto to = countInitialScrollTop();
+						const auto item = getItemFromHistoryOrMigrated(
+							_showAtMsgId);
+						animatedScrollToY(
+							std::clamp(to, 0, _scroll->scrollTopMax()),
+							item,
+							(item || (to == ScrollMax))
+								? Tgw::ListScroll::Placement(
+									this,
+									item ? item->fullId() : FullMsgId())
+								: nullptr);
+					}
 				} else {
 					historyLoaded();
 				}
@@ -6754,6 +6766,37 @@ MsgId HistoryWidget::msgId() const {
 	return _showAtMsgId;
 }
 
+auto HistoryWidget::scrollPositionForSave() const
+-> std::optional<Data::MessageScrollPosition> {
+	if (!_history || !_list) {
+		return std::nullopt;
+	}
+	if (_delayedShowAtRequest && _delayedShowAtMsgParams.savedChatScroll) {
+		return _delayedShowAtMsgParams.savedChatScroll;
+	} else if (_showAtMsgParams.savedChatScroll) {
+		return _showAtMsgParams.savedChatScroll;
+	} else if (!_historyInited) {
+		return std::nullopt;
+	}
+	if (_history->loadedAtBottom()
+		&& _scroll->scrollTop() >= _scroll->scrollTopMax()) {
+		return Data::MessageScrollPosition{ Data::MaxMessagePosition, 0 };
+	}
+	const auto history = (_history->scrollTopItem || !_migrated)
+		? _history
+		: _migrated;
+	if (const auto view = history->scrollTopItem) {
+		const auto item = view->data()->position();
+		if (IsServerMsgId(item.fullId.msg)) {
+			return Data::MessageScrollPosition{
+				item,
+				history->scrollTopOffset,
+			};
+		}
+	}
+	return std::nullopt;
+}
+
 void HistoryWidget::showAnimated(
 		Window::SlideDirection direction,
 		const Window::SectionSlideParams &params) {
@@ -8952,7 +8995,8 @@ bool HistoryWidget::hasSavedScroll() const {
 }
 
 int HistoryWidget::countInitialScrollTop() {
-	if (hasSavedScroll()) {
+	const auto saved = base::take(_showAtMsgParams.savedChatScroll);
+	if (!saved && hasSavedScroll()) {
 		return _list->historyScrollTop();
 	} else if (_showAtMsgId
 		&& (IsServerMsgId(_showAtMsgId)
@@ -8975,6 +9019,10 @@ int HistoryWidget::countInitialScrollTop() {
 		} else {
 			const auto view = item->mainView();
 			Assert(view != nullptr);
+
+			if (saved && saved->item.fullId == item->fullId()) {
+				return itemTop + saved->shift;
+			}
 
 			enqueueMessageHighlight({
 				item,

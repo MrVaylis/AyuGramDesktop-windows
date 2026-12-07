@@ -215,6 +215,8 @@ public:
 	PeerData *peer() const;
 	void setMsgId(MsgId showAtMsgId, const Window::SectionShow &params = {});
 	MsgId msgId() const;
+	[[nodiscard]] auto scrollPositionForSave() const
+		-> std::optional<Data::MessageScrollPosition>;
 
 	bool hasTopBarShadow() const {
 		return peer() != nullptr;

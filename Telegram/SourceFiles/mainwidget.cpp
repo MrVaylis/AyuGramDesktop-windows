@@ -208,12 +208,8 @@ public:
 	StackItemHistory(
 		not_null<History*> history,
 		MsgId msgId,
-		QVector<FullMsgId> replyReturns)
-	: StackItem(history->peer)
-	, history(history)
-	, msgId(msgId)
-	, replyReturns(replyReturns) {
-	}
+		QVector<FullMsgId> replyReturns,
+		std::optional<Data::MessageScrollPosition> scroll);
 
 	StackItemType type() const override {
 		return HistoryStackItem;
@@ -222,6 +218,7 @@ public:
 	not_null<History*> history;
 	MsgId msgId;
 	QVector<FullMsgId> replyReturns;
+	std::optional<Data::MessageScrollPosition> scroll;
 
 private:
 	rpl::producer<> sectionRemoveRequests() const override {
@@ -259,6 +256,18 @@ void StackItem::setThirdSectionMemento(
 		memento->removeRequests(
 		) | rpl::start_to_stream(_thirdSectionRemoveRequests, _lifetime);
 	}
+}
+
+StackItemHistory::StackItemHistory(
+		not_null<History*> history,
+		MsgId msgId,
+		QVector<FullMsgId> replyReturns,
+		std::optional<Data::MessageScrollPosition> scroll)
+: StackItem(history->peer)
+, history(history)
+, msgId(msgId)
+, replyReturns(std::move(replyReturns))
+, scroll(scroll) {
 }
 
 StackItemSection::StackItemSection(
@@ -1519,6 +1528,7 @@ void MainWidget::showHistory(
 			session().data().peer(peerId));
 	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
+		&& !params.savedChatScroll
 		&& !params.fromNews
 		&& _mainSection
 		&& _mainSection->showMessage(peerId, params, showAtMsgId)) {
@@ -1605,8 +1615,11 @@ void MainWidget::showHistory(
 		}
 		auto memento = std::make_shared<ChatMemento>(
 			ChatViewId{ .history = history },
-			showAtMsgId,
+			params.savedChatScroll ? ShowAtUnreadMsgId : showAtMsgId,
 			params.highlight);
+		if (params.savedChatScroll) {
+			memento->restoreScrollPosition(*params.savedChatScroll);
+		}
 		memento->setSilentMissingMessage(params.silentMissingMessage);
 		memento->setFromNews(params.fromNews);
 		using OriginMessage = SectionShow::OriginMessage;
@@ -1735,6 +1748,17 @@ void MainWidget::showHistory(
 		&& _history->peer()->id != peerId
 		&& way != Way::Forward) {
 		ClearBotStartToken(_history->peer());
+	}
+	if (const auto scroll = params.savedChatScroll; scroll && peerId) {
+		if (scroll->item == Data::MaxMessagePosition) {
+			showAtMsgId = ShowAtTheEndMsgId;
+		} else if (scroll->item.fullId.peer == peerId) {
+			showAtMsgId = scroll->item.fullId.msg;
+		} else if (const auto migrated = session().data().history(
+				peerId)->migrateFrom()
+			; migrated && scroll->item.fullId.peer == migrated->peer->id) {
+			showAtMsgId = -scroll->item.fullId.msg;
+		}
 	}
 	_history->showHistory(peerId, showAtMsgId, params);
 	if (alreadyThatPeer && params.reapplyLocalDraft) {
@@ -1998,7 +2022,8 @@ bool MainWidget::saveSectionInStack(
 		_stack.push_back(std::make_unique<StackItemHistory>(
 			history,
 			_history->msgId(),
-			_history->replyReturns()));
+			_history->replyReturns(),
+			_history->scrollPositionForSave()));
 	} else {
 		// We pretend that we "saved" the chats list state in stack,
 		// so that we do animate a transition from chats list to a section.
@@ -2363,9 +2388,14 @@ bool MainWidget::stackIsEmpty() const {
 std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 	auto result = std::vector<Window::SavedChat>();
 	result.reserve(_stack.size() + 1);
-	const auto push = [&](Data::Thread *thread, MsgId msgId) {
+	const auto push = [&](
+			Data::Thread *thread,
+			MsgId msgId,
+			std::optional<Data::MessageScrollPosition> scroll) {
 		if (thread) {
-			result.push_back(Window::SavedChatFromThread(thread, msgId));
+			auto saved = Window::SavedChatFromThread(thread, msgId);
+			saved.scroll = scroll;
+			result.push_back(std::move(saved));
 		}
 	};
 	const auto pushSection = [&](Window::SectionMemento *memento) {
@@ -2375,7 +2405,10 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 		if (const auto chat = dynamic_cast<ChatMemento*>(memento)) {
 			const auto id = chat->id();
 			if (const auto sublist = id.sublist) {
-				push(sublist, chat->highlightId());
+				push(
+					sublist,
+					chat->highlightId(),
+					chat->savedScrollPosition());
 			} else if (id.repliesRootId) {
 				result.push_back(Window::SavedChat{
 					.peer = id.history->peer->id,
@@ -2384,7 +2417,13 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 					.msgId = (IsServerMsgId(chat->highlightId())
 						? chat->highlightId()
 						: MsgId()),
+					.scroll = chat->savedScrollPosition(),
 				});
+			} else {
+				push(
+					id.history,
+					chat->highlightId(),
+					chat->savedScrollPosition());
 			}
 		} else if (const auto pinned = dynamic_cast<PinnedMemento*>(
 				memento)) {
@@ -2416,7 +2455,7 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 	for (const auto &item : _stack) {
 		if (item->type() == HistoryStackItem) {
 			const auto history = static_cast<StackItemHistory*>(item.get());
-			push(history->history, history->msgId);
+			push(history->history, history->msgId, history->scroll);
 		} else if (item->type() == SectionStackItem) {
 			const auto section = static_cast<StackItemSection*>(item.get());
 			pushSection(section->memento());
@@ -2439,17 +2478,20 @@ std::vector<Window::SavedChat> MainWidget::chatStackForSave() const {
 				.msgId = (IsServerMsgId(entry.fullId.msg)
 					? entry.fullId.msg
 					: MsgId()),
+				.scroll = chat->scrollPositionForSave(),
 			});
+		} else if (chat) {
+			push(thread, entry.fullId.msg, chat->scrollPositionForSave());
 		} else if (const auto memento
 				= _mainSection->createIdentityMemento()) {
 			// createMemento() would "take" the state of a section that
 			// stays alive, so only an identity memento can be used here.
 			pushSection(memento.get());
 		} else {
-			push(thread, entry.fullId.msg);
+			push(thread, entry.fullId.msg, std::nullopt);
 		}
 	} else if (const auto history = _history->history()) {
-		push(history, _history->msgId());
+		push(history, _history->msgId(), _history->scrollPositionForSave());
 	}
 	return result;
 }
@@ -2557,9 +2599,13 @@ bool MainWidget::showBackFromStack(const SectionShow &params) {
 	_thirdSectionFromStack = item->takeThirdSectionMemento();
 	if (item->type() == HistoryStackItem) {
 		auto historyItem = static_cast<StackItemHistory*>(item.get());
+		auto show = params.withWay(SectionShow::Way::Backward);
+		show.savedChatScroll = historyItem->scroll;
+		show.silentMissingMessage = show.silentMissingMessage
+			|| show.savedChatScroll.has_value();
 		_controller->showPeerHistory(
 			historyItem->peer()->id,
-			params.withWay(SectionShow::Way::Backward),
+			show,
 			ShowAtUnreadMsgId);
 		_history->setReplyReturns(
 			historyItem->peer()->id,

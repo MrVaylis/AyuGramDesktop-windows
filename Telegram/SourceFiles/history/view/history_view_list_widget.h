@@ -310,10 +310,7 @@ using SelectedMap = base::flat_map<
 
 class ListMemento {
 public:
-	struct ScrollTopState {
-		Data::MessagePosition item;
-		int shift = 0;
-	};
+	using ScrollTopState = Data::MessageScrollPosition;
 
 	explicit ListMemento(
 		Data::MessagePosition position = Data::UnreadMessagePosition)

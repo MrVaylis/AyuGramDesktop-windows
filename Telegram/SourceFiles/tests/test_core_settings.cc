@@ -47,6 +47,8 @@ constexpr auto kLegacyCallCaptureDevice = 72;
 constexpr auto kCallOutputVolume = 76;
 constexpr auto kCallInputVolume = 80;
 constexpr auto kSoundOverrides = 92;
+constexpr auto kSendFilesWay = 96;
+constexpr auto kDefaultSendFilesWay = 4;
 constexpr auto kDictionaries = 152;
 constexpr auto kTabbedSelector = 164;
 constexpr auto kThirdSectionInfo = 176;
@@ -164,6 +166,11 @@ struct Edit {
 		bytes.replace(edit.offset, edit.size, edit.bytes);
 	}
 	return bytes;
+}
+
+[[nodiscard]] QByteArray FreshDefault() {
+	// В новых настройках включён SendLargePhotos; исторический эталон остаётся неизменным.
+	return Edited(Default(), { { kSendFilesWay, Int32(kDefaultSendFilesWay) } });
 }
 
 [[nodiscard]] QByteArray Resaved(std::vector<Edit> edits = {}) {
@@ -317,7 +324,7 @@ struct Edit {
 	const auto written = Core::Settings().serialize();
 	return FirstFailure({
 		ExpectSize("fresh writer", written, 702),
-		ExpectBytes("fresh writer", written, Default()),
+		ExpectBytes("fresh writer", written, FreshDefault()),
 	});
 }
 
@@ -389,7 +396,7 @@ struct Edit {
 	return ExpectBytes(
 		"early numbers",
 		settings.serialize(),
-		Edited(Default(), {
+		Edited(FreshDefault(), {
 			{ kSongVolume, Int32(250000) },
 			{ kDownloadPath, Hex(kDownloadPathTG) },
 			{ kCallOutputVolume, Int32(50) },
@@ -406,7 +413,7 @@ struct Edit {
 	return ExpectBytes(
 		"recent encodings",
 		settings.serialize(),
-		Edited(Default(), {
+		Edited(FreshDefault(), {
 			{ kWithChatRatio, Int32(400000) },
 			{
 				kNoWarningExtensions,
@@ -652,7 +659,7 @@ struct Edit {
 	auto fresh = Core::Settings();
 	auto settings = Core::Settings();
 	return FirstFailure({
-		CheckLoaded(fresh, "fresh after empty", QByteArray(), Default()),
+		CheckLoaded(fresh, "fresh after empty", QByteArray(), FreshDefault()),
 		CheckLoaded(
 			settings,
 			"first early load",
@@ -681,6 +688,7 @@ struct Edit {
 		ExpectFourAccents(settings),
 		ExpectBytes("four accents resave", settings.serialize(), Resaved({
 			{ kAccentColors, Hex(kFourAccents) },
+			{ kSendFilesWay, Int32(kDefaultSendFilesWay) },
 			{ kTabbedSelector, Int32(1) },
 			{ kThirdSectionInfo, Int32(0) },
 			{ kTrayIcon, Int32(0) },
@@ -702,7 +710,7 @@ struct Edit {
 			"five accents",
 			AccentChannels(settings),
 			u"none none none none"_q),
-		ExpectBytes("five accents resave", settings.serialize(), Default()),
+		ExpectBytes("five accents resave", settings.serialize(), FreshDefault()),
 	});
 }
 
@@ -787,7 +795,7 @@ struct Edit {
 	settings.addFromSerialized(input, kWriterVersion);
 	return FirstFailure({
 		ExpectValue("notify from all", settings.notifyFromAll(), 1),
-		ExpectBytes("resave", settings.serialize(), Default()),
+		ExpectBytes("resave", settings.serialize(), FreshDefault()),
 	});
 }
 
@@ -1028,12 +1036,12 @@ struct Edit {
 				{ kGridZoom, Int32(5) },
 			}),
 			QByteArray("none"),
-			Edited(Default(), { { kGridZoom, Int32(5) } }))),
+			Edited(FreshDefault(), { { kGridZoom, Int32(5) } }))),
 		ExpectSize("populated prefs input", populated, 700),
 		Labeled("populated prefs", CheckLoadedLateCut(
 			populated,
 			QByteArray("i"),
-			Edited(Default(), {
+			Edited(FreshDefault(), {
 				{ kPrefs, Hex(kIncomingPrefs) },
 				{ kGridZoom, Int32(5) },
 			}))),
@@ -1051,7 +1059,7 @@ struct Edit {
 		ExpectFourAccents(settings),
 		ExpectReal("song volume", settings.songVolume(), .9),
 		ExpectBytes("proxy reject resave", settings.serialize(), Edited(
-			Default(),
+			FreshDefault(),
 			{ { kAccentColors, Hex(kFourAccents) } })),
 	});
 }

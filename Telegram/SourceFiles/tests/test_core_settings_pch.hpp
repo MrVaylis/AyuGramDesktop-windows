@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/bytes.h"
 #include "base/const_string.h"
 #include "base/debug_log.h"
+#include "base/invoke_queued.h"
 #include "scheme.h"
 #include "mtproto/type_utils.h"
 #include "data/data_types.h"

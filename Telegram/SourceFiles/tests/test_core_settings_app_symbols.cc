@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/application.h"
+#include "ayu/ayu_settings.h"
+#include "ayu/features/message_shot/message_shot.h"
 #include "data/data_wall_paper.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_values.h"
@@ -13,6 +15,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme.h"
 
 #include <crl/crl_on_main.h>
+
+void AyuSettings::load() {
+	// Не читаем пользовательские настройки AyuGram в изолированных тестах.
+}
+
+AyuSettings &AyuSettings::getInstance() {
+	Unexpected("AyuSettings::getInstance in test_core_settings.");
+}
+
+namespace AyuFeatures::MessageShot {
+
+bool isChoosingTheme() {
+	Unexpected("MessageShot::isChoosingTheme in test_core_settings.");
+}
+
+std::optional<QColor> getSelectedColorFromDefault() {
+	Unexpected("MessageShot::getSelectedColorFromDefault in test_core_settings.");
+}
+
+} // namespace AyuFeatures::MessageShot
 
 // WHY: the linked settings code references these app entries; tests never reach them.
 namespace Core {

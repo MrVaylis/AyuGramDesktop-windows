@@ -53,6 +53,7 @@ if (WIN32 AND NOT DESKTOP_APP_USE_PACKAGED)
     PRIVATE
         test_core_settings_code
         desktop-app::lib_spellcheck
+        desktop-app::lib_webview
     )
     target_link_options(test_core_settings PRIVATE /OPT:REF)
 

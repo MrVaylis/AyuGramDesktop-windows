@@ -30,6 +30,9 @@ public:
 	[[nodiscard]] const std::vector<not_null<HistoryItem*>> &list(
 		PeerId peerId) const;
 	void loadMore(PeerId peerId);
+	[[nodiscard]] not_null<HistoryItem*> itemForPlayback(
+		PeerId peerId,
+		not_null<DocumentData*> document);
 
 	[[nodiscard]] rpl::producer<PeerId> changed() const;
 

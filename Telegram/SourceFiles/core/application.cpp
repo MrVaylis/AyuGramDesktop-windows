@@ -275,6 +275,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	Media::Player::saveMusicPlayback();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
@@ -502,6 +503,7 @@ void Application::run() {
 	processCreatedWindow(_lastActivePrimaryWindow);
 
 	_savedWindows->startRestore();
+	Media::Player::instance()->restoreMusicPlayback();
 
 	Test::Fire(u"launch_finished"_q);
 	Test::Start();

@@ -62,6 +62,7 @@ struct PlaylistContext {
 
 void start(not_null<Audio::Instance*> instance);
 void finish(not_null<Audio::Instance*> instance);
+void saveMusicPlayback();
 
 void SaveLastPlaybackPosition(
 	not_null<DocumentData*> document,
@@ -190,6 +191,7 @@ public:
 		return _closePlayerRequests.events();
 	}
 	void stopAndClose();
+	void restoreMusicPlayback();
 
 private:
 	using SharedMediaType = Storage::SharedMediaType;
@@ -241,11 +243,20 @@ private:
 
 	friend void start(not_null<Audio::Instance*> instance);
 	friend void finish(not_null<Audio::Instance*> instance);
+	friend void saveMusicPlayback();
 
 	void setupShortcuts();
+	void writeMusicPlayback();
+	void startPlayback(
+		const AudioMsgId &audioId,
+		std::optional<PlaylistContext> context,
+		crl::time position,
+		bool paused);
 	void playStreamed(
 		const AudioMsgId &audioId,
-		std::shared_ptr<Streaming::Document> shared);
+		std::shared_ptr<Streaming::Document> shared,
+		crl::time position,
+		bool paused);
 	Streaming::PlaybackOptions streamingOptions(
 		const AudioMsgId &audioId,
 		crl::time position = -1);
@@ -349,6 +360,7 @@ private:
 	Data _voiceData;
 	std::unique_ptr<MusicListenTracker> _listenTracker;
 	bool _roundPlaying = false;
+	bool _musicPlaybackChanged = false;
 
 	rpl::event_stream<Switch> _switchToNext;
 	rpl::event_stream<AudioMsgId::Type> _tracksFinished;

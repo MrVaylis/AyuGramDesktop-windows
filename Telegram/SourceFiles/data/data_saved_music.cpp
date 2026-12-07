@@ -265,6 +265,14 @@ const std::vector<not_null<HistoryItem*>> &SavedMusic::list(
 	return entry ? entry->list : empty;
 }
 
+not_null<HistoryItem*> SavedMusic::itemForPlayback(
+		PeerId peerId,
+		not_null<DocumentData*> document) {
+	Expects(Supported(peerId));
+
+	return musicIdToMsg(peerId, _entries[peerId], document);
+}
+
 void SavedMusic::loadMore(PeerId peerId) {
 	loadMore(peerId, false);
 }

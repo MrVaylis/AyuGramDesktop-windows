@@ -39,11 +39,240 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "window/window_controller.h"
 
+// AyuGram includes
+#include "apiwrap.h"
+#include "data/components/scheduled_messages.h"
+#include "data/data_channel.h"
+#include "data/data_saved_music.h"
+#include "data/data_user.h"
+
+#include <QtCore/QDataStream>
+
+
 namespace Media {
 namespace Player {
 namespace {
 
 auto SingleInstance = (Instance*)nullptr;
+
+constexpr auto kMusicPlaybackKey = std::string_view("music_playback.state");
+constexpr auto kMusicPlaybackVersion = qint32(1);
+
+struct SavedMusicPlayback {
+	quint64 accountId = 0;
+	quint64 peerId = 0;
+	quint64 peerAccessHash = 0;
+	qint64 messageId = 0;
+	quint64 documentId = 0;
+	quint64 documentAccessHash = 0;
+	QByteArray fileReference;
+	qint64 position = 0;
+	qint64 topicRootId = 0;
+	quint64 monoforumPeerId = 0;
+	bool paused = false;
+	bool scheduled = false;
+};
+
+QByteArray SerializeMusicPlayback(const SavedMusicPlayback &state) {
+	auto result = QByteArray();
+	QDataStream stream(&result, QIODevice::WriteOnly);
+	stream.setVersion(QDataStream::Qt_5_1);
+	stream << kMusicPlaybackVersion
+		<< state.accountId
+		<< state.peerId
+		<< state.peerAccessHash
+		<< state.messageId
+		<< state.documentId
+		<< state.documentAccessHash
+		<< state.fileReference
+		<< state.position
+		<< state.topicRootId
+		<< state.monoforumPeerId
+		<< state.paused
+		<< state.scheduled;
+	return result;
+}
+
+std::optional<SavedMusicPlayback> ReadMusicPlayback(const QByteArray &bytes) {
+	QDataStream stream(bytes);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	stream >> version;
+	if (version != kMusicPlaybackVersion) {
+		return std::nullopt;
+	}
+
+	auto state = SavedMusicPlayback();
+	stream >> state.accountId
+		>> state.peerId
+		>> state.peerAccessHash
+		>> state.messageId
+		>> state.documentId
+		>> state.documentAccessHash
+		>> state.fileReference
+		>> state.position
+		>> state.topicRootId
+		>> state.monoforumPeerId
+		>> state.paused
+		>> state.scheduled;
+	const auto peerId = PeerId(BareId(state.peerId));
+	const auto validSource = state.messageId
+		? IsServerMsgId(MsgId(state.messageId))
+		: (peerIsUser(peerId) && state.documentAccessHash && !state.scheduled);
+	if (stream.status() != QDataStream::Ok
+		|| !stream.atEnd()
+		|| !state.accountId
+		|| !peerId
+		|| !(peerIsUser(peerId) || peerIsChat(peerId) || peerIsChannel(peerId))
+		|| !state.documentId
+		|| state.position < 0
+		|| !validSource) {
+		return std::nullopt;
+	}
+	return state;
+}
+
+uint64 PlaybackPeerAccessHash(not_null<PeerData*> peer) {
+	if (const auto channel = peer->asChannel()) {
+		return channel->accessHash();
+	} else if (const auto user = peer->asUser()) {
+		return user->accessHash();
+	}
+	return 0;
+}
+
+MTPInputPeer PlaybackInputPeer(
+		not_null<Main::Session*> session,
+		PeerId peerId,
+		uint64 accessHash) {
+	if (peerId == session->userPeerId()) {
+		return MTP_inputPeerSelf();
+	} else if (peerIsChannel(peerId)) {
+		return MTP_inputPeerChannel(
+			MTP_long(peerToChannel(peerId).bare),
+			MTP_long(accessHash));
+	} else if (peerIsChat(peerId)) {
+		return MTP_inputPeerChat(MTP_long(peerToChat(peerId).bare));
+	}
+	return MTP_inputPeerUser(
+		MTP_long(peerToUser(peerId).bare),
+		MTP_long(accessHash));
+}
+
+void RequestProfileMusicItem(
+		not_null<Main::Session*> session,
+		const SavedMusicPlayback &state,
+		Fn<void(HistoryItem*)> done) {
+	const auto peerId = PeerId(BareId(state.peerId));
+	const auto owner = &session->data();
+	const auto api = &session->api();
+	const auto input = MTP_inputDocument(
+		MTP_long(state.documentId),
+		MTP_long(state.documentAccessHash),
+		MTP_bytes(state.fileReference));
+	const auto request = [=, documentId = state.documentId](const MTPInputUser &user) {
+		api->request(MTPusers_GetSavedMusicByID(
+			user,
+			MTP_vector<MTPInputDocument>(1, input)
+		)).done([=](const MTPusers_SavedMusic &result) {
+			if (result.type() == mtpc_users_savedMusic) {
+				const auto &documents = result.c_users_savedMusic().vdocuments().v;
+				for (const auto &entry : documents) {
+					const auto document = owner->processDocument(entry);
+					if (document->id == documentId && document->isAudioFile()) {
+						done(owner->savedMusic().itemForPlayback(peerId, document));
+						return;
+					}
+				}
+			}
+			done(nullptr);
+		}).send();
+	};
+
+	if (const auto peer = owner->peerLoaded(peerId)) {
+		request(peer->asUser()->inputUser());
+	} else {
+		const auto user = (peerId == session->userPeerId())
+			? MTP_inputUserSelf()
+			: MTP_inputUser(
+				MTP_long(peerToUser(peerId).bare),
+				MTP_long(state.peerAccessHash));
+		api->request(MTPusers_GetUsers(
+			MTP_vector<MTPInputUser>(1, user)
+		)).done([=](const MTPVector<MTPUser> &result) {
+			owner->processUsers(result);
+			if (const auto peer = owner->peerLoaded(peerId)) {
+				request(peer->asUser()->inputUser());
+			} else {
+				done(nullptr);
+			}
+		}).send();
+	}
+}
+
+void RequestMusicItem(
+		not_null<Main::Session*> session,
+		const SavedMusicPlayback &state,
+		Fn<void(HistoryItem*)> done) {
+	const auto peerId = PeerId(BareId(state.peerId));
+	const auto msgId = MsgId(state.messageId);
+	const auto owner = &session->data();
+	const auto api = &session->api();
+
+	if (!msgId) {
+		RequestProfileMusicItem(session, state, std::move(done));
+		return;
+	}
+
+	if (state.scheduled) {
+		api->request(MTPmessages_GetScheduledMessages(
+			PlaybackInputPeer(session, peerId, state.peerAccessHash),
+			MTP_vector<MTPint>(1, MTP_int(msgId))
+		)).done([=](const MTPmessages_Messages &result) {
+			auto &scheduled = session->scheduledMessages();
+			result.match([](const MTPDmessages_messagesNotModified &) {
+			}, [&](const auto &data) {
+				owner->processUsers(data.vusers());
+				owner->processChats(data.vchats());
+				const auto history = owner->history(peerId);
+				for (const auto &message : data.vmessages().v) {
+					if (PeerFromMessage(message) == history->peer->id) {
+						const auto update = MTP_updateNewScheduledMessage(message);
+						scheduled.apply(update.c_updateNewScheduledMessage());
+					}
+				}
+			});
+			done(scheduled.lookupItem(peerId, scheduled.localMessageId(msgId)));
+		}).send();
+		return;
+	}
+
+	const auto fullId = FullMsgId(peerId, msgId);
+	if (const auto item = owner->message(fullId)) {
+		done(item);
+		return;
+	}
+	const auto channel = peerIsChannel(peerId)
+		? owner->channel(peerToChannel(peerId)).get()
+		: nullptr;
+	const auto ids = MTP_vector<MTPInputMessage>(
+		1,
+		MTP_inputMessageID(MTP_int(msgId)));
+	const auto loaded = [=](const MTPmessages_Messages &result) {
+		owner->processExistingMessages(channel, result);
+		done(owner->message(fullId));
+	};
+	if (channel) {
+		const auto input = channel->accessHash()
+			? channel->inputChannel()
+			: MTPInputChannel(MTP_inputChannel(
+				MTP_long(peerToChannel(peerId).bare),
+				MTP_long(state.peerAccessHash)));
+		api->request(MTPchannels_GetMessages(input, ids)).done(loaded).send();
+	} else {
+		api->request(MTPmessages_GetMessages(ids)).done(loaded).send();
+	}
+}
 
 // Preload X message ids before and after current.
 constexpr auto kIdsLimit = 32;
@@ -125,6 +354,12 @@ void finish(not_null<Audio::Instance*> instance) {
 	Audio::Finish(instance);
 }
 
+void saveMusicPlayback() {
+	if (SingleInstance) {
+		SingleInstance->writeMusicPlayback();
+	}
+}
+
 void SaveLastPlaybackPosition(
 		not_null<DocumentData*> document,
 		const TrackState &state) {
@@ -161,6 +396,19 @@ bool IsRealPlaybackContext(not_null<const HistoryItem*> item) {
 		}
 	}
 	return result;
+}
+
+[[nodiscard]] DocumentData *FindMusicDocument(
+		not_null<HistoryItem*> item,
+		DocumentId id) {
+	const auto media = item->media();
+	const auto document = media ? media->document() : nullptr;
+	if (document && document->id == id && document->isAudioFile()) {
+		return document;
+	}
+	const auto tracks = ItemPlaylistTracks(item, AudioMsgId::Type::Song);
+	const auto track = ranges::find(tracks, id, &DocumentData::id);
+	return (track != end(tracks)) ? track->get() : nullptr;
 }
 
 [[nodiscard]] bool IsViewOnceRound(const AudioMsgId &audioId) {
@@ -236,6 +484,105 @@ Instance::Instance()
 
 Instance::~Instance() {
 	_listenTracker->finalize();
+}
+
+void Instance::writeMusicPlayback() {
+	const auto changed = std::exchange(_musicPlaybackChanged, true);
+	auto &settings = Core::App().settings();
+	const auto state = getState(AudioMsgId::Type::Song);
+	const auto document = state.id.audio();
+	const auto item = document
+		? document->owner().message(state.id.contextId())
+		: nullptr;
+	const auto finished = IsStoppedOrStopping(state.state)
+		|| state.state == State::PausedAtEnd;
+	if (finished || !item || !IsRealPlaybackContext(item)
+		|| state.position < 0 || state.frequency <= 0) {
+		if (changed) {
+			settings.writePref<QByteArray>(kMusicPlaybackKey, QByteArray());
+		}
+		return;
+	}
+
+	const auto peer = item->history()->peer;
+	const auto scheduled = item->isScheduled();
+	const auto savedMusic = item->isSavedMusicItem();
+	const auto messageId = scheduled
+		? document->session().scheduledMessages().lookupId(item)
+		: savedMusic
+		? MsgId()
+		: item->id;
+	const auto input = document->mtpInput();
+	const auto hasInput = input.type() == mtpc_inputDocument;
+	settings.writePref<QByteArray>(kMusicPlaybackKey, SerializeMusicPlayback({
+		.accountId = document->session().uniqueId(),
+		.peerId = peer->id.value,
+		.peerAccessHash = PlaybackPeerAccessHash(peer),
+		.messageId = messageId.bare,
+		.documentId = document->id,
+		.documentAccessHash = (savedMusic && hasInput)
+			? input.c_inputDocument().vaccess_hash().v
+			: quint64(),
+		.fileReference = (savedMusic && hasInput)
+			? document->fileReference()
+			: QByteArray(),
+		.position = state.position * 1000 / state.frequency,
+		.topicRootId = _songData.topicRootId.bare,
+		.monoforumPeerId = _songData.monoforumPeerId.value,
+		.paused = IsPausedOrPausing(state.state),
+		.scheduled = scheduled,
+	}));
+}
+
+void Instance::restoreMusicPlayback() {
+	Core::App().passcodeLockValue(
+	) | rpl::filter([](bool locked) {
+		return !locked;
+	}) | rpl::take(1) | rpl::on_next([=] {
+		if (_musicPlaybackChanged || Core::Quitting()) {
+			return;
+		}
+		const auto saved = ReadMusicPlayback(
+			Core::App().settings().readPref<QByteArray>(kMusicPlaybackKey));
+		if (!saved) {
+			return;
+		}
+
+		for (const auto &[index, account] : Core::App().domain().accounts()) {
+			const auto session = account->maybeSession();
+			if (!session || session->uniqueId() != saved->accountId) {
+				continue;
+			}
+			RequestMusicItem(session, *saved, [=](HistoryItem *item) {
+				if (_musicPlaybackChanged || Core::Quitting()) {
+					return;
+				}
+				if (Core::App().passcodeLocked()) {
+					restoreMusicPlayback();
+					return;
+				}
+
+				_musicPlaybackChanged = true;
+				if (!item) {
+					return;
+				}
+				const auto document = FindMusicDocument(item, saved->documentId);
+				if (!document) {
+					return;
+				}
+				startPlayback(
+					AudioMsgId(document, item->fullId()),
+					PlaylistContext{
+						.topicRootId = MsgId(saved->topicRootId),
+						.monoforumPeerId = PeerId(BareId(saved->monoforumPeerId)),
+					},
+					saved->position,
+					saved->paused);
+			});
+			return;
+		}
+		_musicPlaybackChanged = true;
+	}, _lifetime);
 }
 
 AudioMsgId::Type Instance::getActiveType() const {
@@ -920,6 +1267,14 @@ void Instance::play(AudioMsgId::Type type) {
 void Instance::play(
 		const AudioMsgId &audioId,
 		std::optional<PlaylistContext> context) {
+	startPlayback(audioId, context, -1, false);
+}
+
+void Instance::startPlayback(
+		const AudioMsgId &audioId,
+		std::optional<PlaylistContext> context,
+		crl::time position,
+		bool paused) {
 	const auto document = audioId.audio();
 	if (!document) {
 		return;
@@ -929,6 +1284,9 @@ void Instance::play(
 	if (document->isAudioFile()
 		|| document->isVoiceMessage()
 		|| document->isVideoMessage()) {
+		if (audioId.type() == AudioMsgId::Type::Song) {
+			_musicPlaybackChanged = true;
+		}
 		auto shared = document->owner().streaming().sharedDocument(
 			document,
 			audioId.contextId());
@@ -938,7 +1296,7 @@ void Instance::play(
 		if (audioId.type() == AudioMsgId::Type::Voice) {
 			pauseSongForVoice();
 		}
-		playStreamed(audioId, std::move(shared));
+		playStreamed(audioId, std::move(shared), position, paused);
 	}
 	if (document->isVoiceMessage()
 		|| (document->isVideoMessage() && !IsViewOnceRound(audioId))) {
@@ -961,7 +1319,9 @@ void Instance::playPause(
 
 void Instance::playStreamed(
 		const AudioMsgId &audioId,
-		std::shared_ptr<Streaming::Document> shared) {
+		std::shared_ptr<Streaming::Document> shared,
+		crl::time position,
+		bool paused) {
 	Expects(audioId.audio() != nullptr);
 
 	const auto data = getData(audioId.type());
@@ -980,7 +1340,10 @@ void Instance::playStreamed(
 		handleStreamingError(data, std::move(error));
 	}, data->streamed->lifetime);
 
-	data->streamed->instance.play(streamingOptions(audioId));
+	data->streamed->instance.play(streamingOptions(audioId, position));
+	if (paused && data->streamed->instance.active()) {
+		data->streamed->instance.pause();
+	}
 
 	emitUpdate(audioId.type());
 }
@@ -1024,6 +1387,7 @@ void Instance::stop(AudioMsgId::Type type, bool asFinished) {
 			clearStreamed(data);
 		}
 		if (type == AudioMsgId::Type::Song) {
+			_musicPlaybackChanged = true;
 			_listenTracker->finalize();
 		}
 		data->resumeOnCallEnd = false;

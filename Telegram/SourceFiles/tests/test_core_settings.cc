@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "chat_helpers/spellchecker_locale_ids.h"
+#include "core/version.h"
 #include "spellcheck/spellcheck_types.h"
 #include "tests/test_named_checks.hpp"
 #include "window/themes/window_themes_embedded.h"
@@ -104,6 +105,30 @@ constexpr auto kDefault7004005 = ""
 	"000000000000000000000000000100000000000000000000000100000000ffff"
 	"ff560000000000000001000000000000000100000000ffffffff";
 
+constexpr auto kDefaultCurrent = ""
+	"ffffffff0000000100000000000dbba0000dbba000000000ffffffffffffffff"
+	"0000000100000001000000010000000100000000000000000000000300000002"
+	"00000e10ffffffffffffffff0000006400000064000000010000000000000000"
+	"0000000400000000000000010000000100000001000000010000000100000001"
+	"00000001000000010000000100000001ffffff56ffffffff0000000000000001"
+	"00000001000000000000000100000004000000010005731700000000ffffffff"
+	"000000010000000000000000ffffffff0000000100000000ffffffff00000000"
+	"0000001400000000000000000000001c00000000000000000000000000000000"
+	"0000000000000000000000000000000000000000000000000000000000000000"
+	"000000380000000000000000000000000000001400000000ffffffff00000000"
+	"ffffffffffffffff0000000000000000000000000000000a0000000000000000"
+	"00000000ffffffff00000000ffffff5600000000ffffffff0000000000000000"
+	"0000000100000000000000000000000000000000000000010000000100000000"
+	"0000000000000000000000010000000000000000000000000000000000000000"
+	"0000001c00000000000000000000000000000000000000000000000200000000"
+	"00000000000000000000000000000000000000000000000100000000ffffffff"
+	"ffffffffffffffffffffffff0000001c00000000000000000000000000000000"
+	"000000000000000000000000ffffffffffffffff000573170000000000000000"
+	"ffffffff00000001000000000000000000000000000003c00000000000000001"
+	"000000050064000000000000001c000000000000000000000000000000000000"
+	"000000000000000000000000000100000000000000000000000100000000ffff"
+	"ff560000000000000001000000000000000100000000ffffffff00000000";
+
 constexpr auto kSchemePref = ""
 	"00000001"
 	"00000016" "64696374696f6e61726965735f69645f736368656d65"
@@ -169,8 +194,7 @@ struct Edit {
 }
 
 [[nodiscard]] QByteArray FreshDefault() {
-	// В новых настройках включён SendLargePhotos; исторический эталон остаётся неизменным.
-	return Edited(Default(), { { kSendFilesWay, Int32(kDefaultSendFilesWay) } });
+	return Hex(kDefaultCurrent);
 }
 
 [[nodiscard]] QByteArray Resaved(std::vector<Edit> edits = {}) {
@@ -321,8 +345,19 @@ struct Edit {
 }
 
 [[nodiscard]] QString CheckWriteDefaultGolden() {
-	const auto written = Core::Settings().serialize();
+	const auto settings = Core::Settings();
+	const auto written = settings.serialize();
+	auto loaded = Core::Settings();
+	loaded.addFromSerialized(FreshDefault(), AppVersion);
 	return FirstFailure({
+		ExpectValue(
+			"fresh large photos",
+			settings.sendFilesWay().sendLargePhotos(),
+			1),
+		ExpectValue(
+			"current large photos",
+			loaded.sendFilesWay().sendLargePhotos(),
+			1),
 		ExpectSize("fresh writer", written, 702),
 		ExpectBytes("fresh writer", written, FreshDefault()),
 	});
@@ -337,6 +372,10 @@ struct Edit {
 		ExpectValue("tabbed", columns.tabbedSelectorSectionEnabled, 0),
 		ExpectValue("info", columns.thirdSectionInfoEnabled, 1),
 		ExpectValue("tray monochrome", settings.trayIconMonochrome(), 1),
+		ExpectValue(
+			"legacy large photos",
+			settings.sendFilesWay().sendLargePhotos(),
+			0),
 		ExpectValue(
 			"dictionaries scheme pref",
 			settings.readPref<int>(

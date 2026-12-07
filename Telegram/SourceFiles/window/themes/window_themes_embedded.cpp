@@ -8,8 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_themes_embedded.h"
 
 #include "base/platform/base_platform_info.h"
-#include "core/application.h"
-#include "core/core_settings.h"
 #include "data/data_wall_paper.h"
 #include "lang/lang_keys.h"
 #include "storage/serialize_common.h"
@@ -19,10 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPalette>
-
-// AyuGram includes
-#include "ayu/features/message_shot/message_shot.h"
-
 
 namespace Window {
 namespace Theme {
@@ -304,31 +298,6 @@ std::optional<QColor> SystemAccentColor() {
 #endif // Qt < 6.0.0
 	const auto accent = QPalette().color(QPalette::Highlight);
 	return accent.isValid() ? std::make_optional(accent) : std::nullopt;
-}
-
-style::colorizer ColorizerForTheme(const QString &absolutePath) {
-	if (!IsEmbeddedTheme(absolutePath)) {
-		return {};
-	}
-	const auto schemes = EmbeddedThemes();
-	const auto i = ranges::find(
-		schemes,
-		absolutePath,
-		&EmbeddedScheme::path);
-	if (i == end(schemes)) {
-		return {};
-	}
-	const auto &settings = Core::App().settings();
-	if (settings.systemAccentColorEnabled()) {
-		if (const auto accent = SystemAccentColor()) {
-			return ColorizerFrom(*i, *accent);
-		}
-	}
-	const auto &colors = settings.themesAccentColors();
-	if (const auto accent = AyuFeatures::MessageShot::isChoosingTheme() ? AyuFeatures::MessageShot::getSelectedColorFromDefault() : colors.get(i->type)) {
-		return ColorizerFrom(*i, *accent);
-	}
-	return {};
 }
 
 void Colorize(EmbeddedScheme &scheme, const style::colorizer &colorizer) {

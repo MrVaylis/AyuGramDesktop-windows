@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/details/storage_settings_scheme.h"
 
+#include "ayu/ayu_settings.h"
 #include "boxes/send_files_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -90,6 +91,9 @@ bool ReadSetting(
 		stream >> serialized;
 		if (!CheckStreamStatus(stream)) return false;
 
+		if (!serialized.isEmpty()) {
+			AyuSettings::load();
+		}
 		Core::App().settings().addFromSerialized(serialized, version);
 		psDownloadPathEnableAccess();
 	} break;

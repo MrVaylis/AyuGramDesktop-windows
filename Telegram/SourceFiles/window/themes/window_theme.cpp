@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme.h"
 
 #include "apiwrap.h"
+#include "ayu/features/message_shot/message_shot.h"
 #include "base/crc32hash.h"
 #include "base/never_freed_pointer.h"
 #include "base/parse_helper.h"
@@ -525,6 +526,28 @@ void ClearEditingPalette() {
 }
 
 } // namespace
+
+style::colorizer ColorizerForTheme(const QString &absolutePath) {
+	if (!IsEmbeddedTheme(absolutePath)) {
+		return {};
+	}
+	const auto schemes = EmbeddedThemes();
+	const auto i = ranges::find(schemes, absolutePath, &EmbeddedScheme::path);
+	if (i == end(schemes)) {
+		return {};
+	}
+	const auto &settings = Core::App().settings();
+	if (settings.systemAccentColorEnabled()) {
+		if (const auto accent = SystemAccentColor()) {
+			return ColorizerFrom(*i, *accent);
+		}
+	}
+	const auto &colors = settings.themesAccentColors();
+	const auto accent = AyuFeatures::MessageShot::isChoosingTheme()
+		? AyuFeatures::MessageShot::getSelectedColorFromDefault()
+		: colors.get(i->type);
+	return accent ? ColorizerFrom(*i, *accent) : style::colorizer();
+}
 
 ChatBackground::AdjustableColor::AdjustableColor(style::color data)
 : item(data)

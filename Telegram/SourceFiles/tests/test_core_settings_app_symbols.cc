@@ -14,6 +14,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <crl/crl_on_main.h>
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
+AyuSettings &AyuSettings::getInstance() {
+	Unexpected("AyuSettings::getInstance in test_core_settings.");
+}
+
 // WHY: the linked settings code references these app entries; tests never reach them.
 namespace Core {
 

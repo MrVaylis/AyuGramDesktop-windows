@@ -233,7 +233,7 @@ exit /b %ErrorCode%
 :build
 cd "%HomePath%"
 
-call configure.bat -DDESKTOP_APP_ENABLE_LTO=ON || goto error
+call configure.bat -DDESKTOP_APP_ENABLE_LTO=ON -DAYUGRAM_MSVC_RELEASE_PDB=ON || goto error
 
 cd "%SolutionPath%"
 call cmake --build . --config Release --target Telegram || goto error

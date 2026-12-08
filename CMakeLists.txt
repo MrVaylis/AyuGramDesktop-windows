@@ -86,6 +86,13 @@ set(DESKTOP_APP_DISABLE_AUTOUPDATE ON CACHE BOOL "Custom AyuGram releases use th
 
 include(cmake/options.cmake)
 
+option(AYUGRAM_MSVC_RELEASE_PDB "Generate a linker PDB for the MSVC Release executable." ON)
+if (WIN32 AND MSVC AND NOT AYUGRAM_MSVC_RELEASE_PDB)
+    target_link_options(common_options INTERFACE
+        "$<$<AND:$<CONFIG:Release>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,Telegram>>:/DEBUG:NONE;/OPT:NOICF>"
+    )
+endif()
+
 include(cmake/external/qt/package.cmake)
 
 set(desktop_app_skip_libs

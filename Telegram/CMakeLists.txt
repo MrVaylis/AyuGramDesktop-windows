@@ -3170,6 +3170,13 @@ if (WIN32)
     endif()
 
     target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
+    if (MSVC AND NOT AYUGRAM_MSVC_RELEASE_PDB)
+        add_custom_command(TARGET Telegram POST_BUILD
+            COMMAND "$<$<CONFIG:Release>:${CMAKE_COMMAND};-E;rm;-f;$<TARGET_PDB_FILE:Telegram>>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM
+        )
+    endif()
 elseif (APPLE)
     if (NOT DESKTOP_APP_USE_PACKAGED)
         target_link_libraries(Telegram PRIVATE desktop-app::external_iconv)

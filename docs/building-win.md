@@ -82,6 +82,7 @@ configure.bat -G "Ninja Multi-Config" qt6 ^
   -D CMAKE_CONFIGURATION_TYPES=Release ^
   -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
   -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
+  -D AYUGRAM_MSVC_RELEASE_PDB=OFF ^
   -D DESKTOP_APP_ENABLE_LTO=OFF
 cmake --build ..\out --config Release --target Telegram --parallel 2
 ```
@@ -90,6 +91,14 @@ The result is `BuildPath\tdesktop\out\Release\AyuGram.exe`. Keep its `modules`
 directory when distributing the executable. The Ninja generator inherits the
 x64 compiler from the Native Tools terminal; do not add the `x64` positional
 argument used by the Visual Studio generator.
+
+`AYUGRAM_MSVC_RELEASE_PDB=OFF` disables the linker PDB for the Release
+executable to reduce memory usage and avoid `LNK1102` on memory-constrained
+machines. The compiler still emits debug information, so switching this
+option does not require recompiling the C++ objects. The build removes any
+stale executable PDB after a successful link. For a build with full debug
+symbols, configure with `-DAYUGRAM_MSVC_RELEASE_PDB=ON` (the default).
+The release packaging script always enables the full PDB for symbol dumping.
 
 For a Debug build, prepare dependencies without `skip-debug` and configure a
 separate checkout or build directory for Debug. The release-only cache omits

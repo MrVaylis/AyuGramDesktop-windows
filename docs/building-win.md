@@ -100,6 +100,13 @@ stale executable PDB after a successful link. For a build with full debug
 symbols, configure with `-DAYUGRAM_MSVC_RELEASE_PDB=ON` (the default).
 The release packaging script always enables the full PDB for symbol dumping.
 
+For a smaller local Release executable, configure the same Ninja build with
+`-DAYUGRAM_MSVC_RELEASE_LLD_ICF=ON`, `-DAYUGRAM_MSVC_RELEASE_PDB=OFF`,
+`-DDESKTOP_APP_ENABLE_LTO=OFF` and `-DAYUGRAM_LLD_LINK_EXECUTABLE=C:/path/to/lld-link.exe`.
+This uses LLVM LLD for the Release executable and enables identical COMDAT folding,
+while retaining MSVC for compilation. The release packaging script disables this
+option before generating the full PDB.
+
 For a Debug build, prepare dependencies without `skip-debug` and configure a
 separate checkout or build directory for Debug. The release-only cache omits
 Debug libraries.

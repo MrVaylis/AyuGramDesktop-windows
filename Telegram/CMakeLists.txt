@@ -3170,6 +3170,9 @@ if (WIN32)
     endif()
 
     target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
+    if (AYUGRAM_MSVC_RELEASE_LLD_ICF)
+        set_property(TARGET Telegram PROPERTY LINKER_TYPE "$<IF:$<CONFIG:Release>,LLD,DEFAULT>")
+    endif()
     if (MSVC AND NOT AYUGRAM_MSVC_RELEASE_PDB)
         add_custom_command(TARGET Telegram POST_BUILD
             COMMAND "$<$<CONFIG:Release>:${CMAKE_COMMAND};-E;rm;-f;$<TARGET_PDB_FILE:Telegram>>"

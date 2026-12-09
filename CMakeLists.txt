@@ -87,9 +87,28 @@ set(DESKTOP_APP_DISABLE_AUTOUPDATE ON CACHE BOOL "Custom AyuGram releases use th
 include(cmake/options.cmake)
 
 option(AYUGRAM_MSVC_RELEASE_PDB "Generate a linker PDB for the MSVC Release executable." ON)
+option(AYUGRAM_MSVC_RELEASE_LLD_ICF "Link the MSVC Release executable with LLVM LLD and identical COMDAT folding." OFF)
+if (AYUGRAM_MSVC_RELEASE_LLD_ICF)
+    if (NOT WIN32 OR NOT MSVC OR NOT CMAKE_GENERATOR MATCHES "^Ninja" OR CMAKE_VERSION VERSION_LESS 3.29)
+        message(FATAL_ERROR "AYUGRAM_MSVC_RELEASE_LLD_ICF requires Windows MSVC, Ninja and CMake 3.29 or newer.")
+    endif()
+    if (AYUGRAM_MSVC_RELEASE_PDB OR DESKTOP_APP_ENABLE_LTO)
+        message(FATAL_ERROR "AYUGRAM_MSVC_RELEASE_LLD_ICF requires AYUGRAM_MSVC_RELEASE_PDB=OFF and DESKTOP_APP_ENABLE_LTO=OFF.")
+    endif()
+    find_program(AYUGRAM_LLD_LINK_EXECUTABLE NAMES lld-link)
+    if (NOT AYUGRAM_LLD_LINK_EXECUTABLE OR NOT EXISTS "${AYUGRAM_LLD_LINK_EXECUTABLE}")
+        message(FATAL_ERROR "Set AYUGRAM_LLD_LINK_EXECUTABLE to the path to lld-link.exe.")
+    endif()
+    set(CMAKE_CXX_USING_LINKER_LLD "${AYUGRAM_LLD_LINK_EXECUTABLE}")
+endif()
 if (WIN32 AND MSVC AND NOT AYUGRAM_MSVC_RELEASE_PDB)
+    if (AYUGRAM_MSVC_RELEASE_LLD_ICF)
+        set(ayugram_release_icf /OPT:ICF /threads:3)
+    else()
+        set(ayugram_release_icf /OPT:NOICF)
+    endif()
     target_link_options(common_options INTERFACE
-        "$<$<AND:$<CONFIG:Release>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,Telegram>>:/DEBUG:NONE;/OPT:NOICF>"
+        "$<$<AND:$<CONFIG:Release>,$<STREQUAL:$<TARGET_PROPERTY:NAME>,Telegram>>:/DEBUG:NONE;${ayugram_release_icf}>"
     )
 endif()
 

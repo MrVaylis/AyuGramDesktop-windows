@@ -4856,7 +4856,7 @@ void HistoryWidget::updateControlsVisibility() {
 			}
 		}
 		if (_replaceMedia) {
-			_replaceMedia->show();
+			_replaceMedia->setVisible(settings.showAttachButtonInMessageField());
 			_attachToggle->hide();
 		} else {
 			SWITCH_BUTTON(_attachToggle, settings.showAttachButtonInMessageField());
@@ -8194,12 +8194,10 @@ void HistoryWidget::moveFieldControls() {
 		_botMenu->moveToLeft(left + skip, buttonsBottom + skip);
 		left += skip + _botMenu->width();
 	}
-	if (_replaceMedia) {
-		_replaceMedia->moveToLeft(left, buttonsBottom);
-	}
 	if (settings.showAttachButtonInMessageField()) {
-		_attachToggle->moveToLeft(left, buttonsBottom);
-	left += _attachToggle->width();
+		const auto attach = _replaceMedia ? _replaceMedia.data() : _attachToggle.data();
+		attach->moveToLeft(left, buttonsBottom);
+		left += attach->width();
 	}
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsBottom);
@@ -8284,7 +8282,9 @@ void HistoryWidget::updateFieldSize() {
 
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
 	auto fieldWidth = width()
-		- (settings.showAttachButtonInMessageField() ? _attachToggle->width() : 0)
+		- (settings.showAttachButtonInMessageField()
+			? (_replaceMedia ? _replaceMedia->width() : _attachToggle->width())
+			: 0)
 		- st::historySendRight
 		- _send->width()
 		- (settings.showEmojiButtonInMessageField() ? _tabbedSelectorToggle->width() : 0);

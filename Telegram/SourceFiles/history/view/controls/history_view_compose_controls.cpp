@@ -5414,12 +5414,18 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		&& !_commentsShown->isHidden();
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
+	const auto attach = settings.showAttachButtonInMessageField()
+		? (_replaceMedia ? _replaceMedia.get() : _attachToggle)
+		: nullptr;
+	const auto fieldLeft = (attach || _sendAs)
+		? _st.padding.left()
+		: _st.fieldLeft;
 	const auto fieldWidth = size.width()
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
-		- (((_attachToggle && settings.showAttachButtonInMessageField()) || _sendAs) ? _st.padding.left() : _st.fieldLeft)
-		- (_attachToggle && settings.showAttachButtonInMessageField() ? _attachToggle->width() : 0)
+		- fieldLeft
+		- (attach ? attach->width() : 0)
 		- (_botMenu
 			? (st::historyBotMenuSkip + _botMenu->width())
 			: 0)
@@ -5474,18 +5480,15 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_commentsShown->moveToLeft(left, buttonsTop);
 		left += _commentsShown->width() + _st.commentsSkip;
 	}
-	left += (_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft;
+	left += fieldLeft;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsTop + skip);
 		left += skip + _botMenu->width();
 	}
-	if (_replaceMedia) {
-		_replaceMedia->moveToLeft(left, buttonsTop);
-	}
-	if (_attachToggle && settings.showAttachButtonInMessageField()) {
-		_attachToggle->moveToLeft(left, buttonsTop);
-		left += _attachToggle->width();
+	if (attach) {
+		attach->moveToLeft(left, buttonsTop);
+		left += attach->width();
 	}
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsTop);
@@ -5608,7 +5611,7 @@ void ComposeControls::updateControlsVisibility() {
 		_sendAs->show();
 	}
 	if (_replaceMedia) {
-		_replaceMedia->show();
+		_replaceMedia->setVisible(settings.showAttachButtonInMessageField());
 	}
 	if (_botMenu) {
 		_botMenu->show();

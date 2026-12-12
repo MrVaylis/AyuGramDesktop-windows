@@ -27,6 +27,9 @@ public:
 	[[nodiscard]] bool empty() const;
 
 	[[nodiscard]] Result writeBlock(const QByteArray &block);
+	[[nodiscard]] Result writeMediaBlock(
+		const QByteArray &block,
+		QString &relativePath);
 
 	[[nodiscard]] static QString PrepareRelativePath(
 		const QString &folder,

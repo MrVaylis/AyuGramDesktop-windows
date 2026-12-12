@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_peer_id.h"
 #include "export/output/export_output_abstract.h"
+#include "export/output/export_output_file.h"
 #include "export/output/export_output_result.h"
 #include "export/export_settings.h"
 #include "lang/lang_values.h"
@@ -1577,6 +1578,40 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	});
 }
 
+[[nodiscard]] QString CheckWebpExtension(const Outputs &) {
+	const auto directory = QTemporaryDir();
+	if (!directory.isValid()) {
+		return u"Temporary directory unavailable"_q;
+	}
+	const auto folder = directory.path() + '/';
+	const auto webp = QByteArray("RIFF1234WEBPVP8 ");
+	const auto original = u"sticker.webp"_q;
+	if (!Output::File(folder + original, nullptr).writeBlock(webp)) {
+		return u"Could not create existing sticker"_q;
+	}
+	auto path = u"sticker.jpg"_q;
+	{
+		auto file = Output::File(folder + path, nullptr);
+		if (!file.writeMediaBlock(webp, path)
+			|| !file.writeMediaBlock("tail", path)) {
+			return u"WebP write failed"_q;
+		}
+	}
+	if (path != u"sticker (1).webp"_q
+		|| ReadFile(folder + original) != webp
+		|| ReadFile(folder + path) != webp + "tail") {
+		return u"WebP extension, collision or content mismatch"_q;
+	}
+	auto jpeg = u"photo.jpg"_q;
+	auto file = Output::File(folder + jpeg, nullptr);
+	if (!file.writeMediaBlock(QByteArray::fromHex("ffd8ffe0"), jpeg)
+		|| !file.writeMediaBlock(webp, jpeg)
+		|| jpeg != u"photo.jpg"_q) {
+		return u"Renamed JPEG based on a later block"_q;
+	}
+	return {};
+}
+
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "export.lifecycle", CheckLifecycle },
@@ -1597,6 +1632,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		{ "message.reply-other-chat", CheckReplyOtherChat },
 		{ "message.channel-post", CheckChannelPosts },
 		{ "message.photo", CheckPhotoMessage },
+		{ "media.webp-extension", CheckWebpExtension },
 		{ "message.document", CheckDocumentMessage },
 		{ "message.skipped-file", CheckSkippedFile },
 		{ "message.unsupported", CheckUnsupportedMedia },

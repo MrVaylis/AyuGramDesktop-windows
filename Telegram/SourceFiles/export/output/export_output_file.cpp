@@ -30,6 +30,24 @@ bool File::empty() const {
 	return !_offset;
 }
 
+Result File::writeMediaBlock(
+		const QByteArray &block,
+		QString &relativePath) {
+	if (!_offset
+		&& relativePath.endsWith(u".jpg"_q, Qt::CaseInsensitive)
+		&& block.size() >= 12
+		&& block.startsWith("RIFF")
+		&& QByteArrayView(block).sliced(8, 4) == "WEBP") {
+		Expects(_path.endsWith(relativePath));
+		const auto folder = _path.chopped(relativePath.size());
+		relativePath = PrepareRelativePath(
+			folder,
+			relativePath.chopped(4) + u".webp"_q);
+		_path = folder + relativePath;
+	}
+	return writeBlock(block);
+}
+
 Result File::writeBlock(const QByteArray &block) {
 	const auto result = writeBlockAttempt(block);
 	if (!result) {

@@ -1997,6 +1997,15 @@ void ApiWrap::requestMessagesRangeCount(
 			localSplitIndex,
 			eligible,
 			std::max(totalCount - eligible, 0));
+	}).fail([=](const MTP::Error &error) {
+		if (_directExport
+			|| peer.type() != mtpc_inputPeerChannel
+			|| error.type() != u"CHANNEL_PRIVATE"_q) {
+			return false;
+		}
+		LOG(("Export Info: Skipping inaccessible channel date range."));
+		messagesCountLoaded(localSplitIndex, 0);
+		return true;
 	}).send();
 }
 
@@ -2692,7 +2701,20 @@ void ApiWrap::requestChatMessages(
 			MTP_int(0), // max_id
 			MTP_int(0), // min_id
 			MTP_long(0) // hash
-		)).done(doneHandler).send();
+		)).fail([=](const MTP::Error &error) {
+			if (_directExport
+				|| realPeerInput.type() != mtpc_inputPeerChannel
+				|| error.type() != u"CHANNEL_PRIVATE"_q) {
+				return false;
+			}
+			LOG(("Export Info: Skipping inaccessible channel history."));
+			doneHandler(MTP_messages_messages(
+				MTP_vector<MTPMessage>(0),
+				MTP_vector<MTPForumTopic>(0),
+				MTP_vector<MTPChat>(0),
+				MTP_vector<MTPUser>(0)));
+			return true;
+		}).done(doneHandler).send();
 	} else {
 		splitRequest(realSplitIndex, MTPmessages_GetHistory(
 			realPeerInput,
@@ -3766,7 +3788,9 @@ bool ApiWrap::writePreloadedFile(
 		return true;
 	} else if (!file.content.isEmpty()) {
 		const auto process = prepareFileProcess(file, origin);
-		if (const auto result = process->file.writeBlock(file.content)) {
+		if (const auto result = process->file.writeMediaBlock(
+				file.content,
+				process->relativePath)) {
 			file.relativePath = process->relativePath;
 			_fileCache->save(file.location, file.relativePath);
 		} else {
@@ -3893,7 +3917,10 @@ void ApiWrap::filePartDone(int64 offset, const MTPupload_File &result) {
 		auto &file = _fileProcess->file;
 		while (!requests.empty() && !requests.front().bytes.isEmpty()) {
 			const auto &bytes = requests.front().bytes;
-			if (const auto result = file.writeBlock(bytes); !result) {
+			const auto result = file.writeMediaBlock(
+				bytes,
+				_fileProcess->relativePath);
+			if (!result) {
 				ioError(result);
 				return;
 			}

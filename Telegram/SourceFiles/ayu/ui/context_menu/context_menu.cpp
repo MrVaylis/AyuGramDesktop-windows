@@ -917,11 +917,16 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 		return;
 	}
 
+	const auto history = readItem->history();
+	const auto readId = readItem->fullId();
 	menu->addAction(
 		tr::ayu_ReadUntilMenuText(tr::now),
-		[=]
-		{
-			readHistory(readItem);
+		[=] {
+			const auto readItem = history->owner().message(readId);
+			if (!readItem || readItem->isDeleted()) {
+				return;
+			}
+			readUntilMessage(readItem);
 			const auto media = readItem->media();
 			if (media
 				&& media->ttlSeconds() <= 0
@@ -937,9 +942,8 @@ void AddReadUntilAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 						MTPmessages_ReadMessageContents(ids)
 					).done([=](const MTPmessages_AffectedMessages &result)
 					{
-						readItem->history()->session().api()
-							.applyAffectedMessages(
-							readItem->history()->peer,
+						history->session().api().applyAffectedMessages(
+							history->peer,
 							result);
 					}).send();
 				}

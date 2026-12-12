@@ -33,6 +33,7 @@
 #include "data/data_peer_id.h"
 #include "data/data_photo.h"
 #include "data/data_poll.h"
+#include "data/data_replies_list.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -409,6 +410,39 @@ void MarkAsReadThread(not_null<Data::Thread*> thread) {
 	}
 
 	AyuWorker::markAsOnline(&thread->session());
+}
+
+void readUntilMessage(not_null<HistoryItem*> message) {
+	const auto history = message->history();
+	const auto peer = history->peer;
+	if (!peer->isMegagroup() || !peer->isForum()) {
+		readHistory(message);
+		return;
+	}
+	const auto rootId = message->topicRootId();
+	const auto tillId = message->id;
+	if (!IsServerMsgId(rootId) || !IsServerMsgId(tillId)) {
+		return;
+	}
+	history->session().api().request(MTPmessages_ReadDiscussion(
+		peer->input(),
+		MTP_int(rootId),
+		MTP_int(tillId)
+	)).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			return;
+		}
+		if (const auto topic = peer->forumTopicFor(rootId)) {
+			topic->replies()->readTill(tillId);
+			if (topic->unreadMentions().has()) {
+				readMentions(base::make_weak(topic));
+			}
+			if (topic->unreadReactions().has()) {
+				readReactions(base::make_weak(topic));
+			}
+		}
+		AyuWorker::markAsOnline(&history->session());
+	}).send();
 }
 
 void readHistory(not_null<HistoryItem*> message) {

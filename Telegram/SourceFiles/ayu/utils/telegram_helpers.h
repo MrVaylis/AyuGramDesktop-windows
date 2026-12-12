@@ -75,6 +75,7 @@ void MarkAsReadThread(not_null<Data::Thread*> thread);
 
 void markReadAfterAction(not_null<History*> history);
 void readHistory(not_null<HistoryItem*> message);
+void readUntilMessage(not_null<HistoryItem*> message);
 
 QString formatDateTime(const QDateTime &date);
 QString formatMessageTime(const QTime &time);

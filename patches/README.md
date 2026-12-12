@@ -4,7 +4,7 @@ Run `python Telegram/build/apply_ayu_patches.py` from the repository root after 
 
 | Dependency | Upstream commit | Local changes |
 | --- | --- | --- |
-| lib_ui | `8d99d9802b75d615edd0a0a2095cd8b3fd664695` | AyuGram UI settings, local emoji entities, streamer menu hook, wide chat styling, fonts and controls; People-11 Windows frame pacing, smooth scrolling, and asynchronous emoji compression, rebased onto upstream scroll and menu APIs. |
+| lib_ui | `947266b0ffbc8624c20eac787cf7095fe4927530` | AyuGram UI settings, local emoji entities, streamer menu hook, wide chat styling, fonts and controls; People-11 Windows frame pacing, smooth scrolling, and asynchronous emoji compression, rebased onto upstream scroll and menu APIs. |
 | codegen | `0696d380eceb19c64faeb3948f958c6bad655d04` | AyuGram language-key scanning, cache version 2, and runtime wide-chat style values. |
 | libprisma | `94640c63c20eacdf70e37e23198d9ab53c802ebd` | Upstream now provides the equivalent 32-level recursion guard and a bounded search budget; the patch helper verifies them without altering the source. |
 

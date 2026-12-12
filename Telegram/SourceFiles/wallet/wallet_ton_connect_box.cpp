@@ -542,12 +542,16 @@ auto AddTonConnectHeader(
 TonConnectButtons SetTonConnectButtons(
 		not_null<Ui::GenericBox*> box,
 		rpl::producer<QString> secondary,
-		rpl::producer<QString> primary) {
+		rpl::producer<QString> primary,
+		Fn<void()> close) {
 	Expects(secondary || primary);
 
+	if (!close) {
+		close = [=] { box->closeBox(); };
+	}
 	box->clearButtons();
 	// clearButtons() drops the close button too.
-	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+	box->addTopButton(st::boxTitleClose, std::move(close));
 
 	const auto pair = (secondary && primary);
 	const auto edge = box->getDelegate()->style().buttonPadding.right();

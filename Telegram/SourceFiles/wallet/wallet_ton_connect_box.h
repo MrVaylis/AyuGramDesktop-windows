@@ -77,7 +77,8 @@ struct TonConnectButtons {
 [[nodiscard]] TonConnectButtons SetTonConnectButtons(
 	not_null<Ui::GenericBox*> box,
 	rpl::producer<QString> secondary,
-	rpl::producer<QString> primary);
+	rpl::producer<QString> primary,
+	Fn<void()> close = nullptr);
 
 void TonConnectBox(not_null<Ui::GenericBox*> box, TonConnectBoxArgs args);
 

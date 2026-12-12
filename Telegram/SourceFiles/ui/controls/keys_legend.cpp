@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
-#include "ui/qt_object_factory.h"
 #include "ui/rect.h"
 
 #include <QtGui/QGuiApplication>
@@ -260,7 +259,7 @@ int SectionItem::contentHeight() const {
 }
 
 void SectionItem::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(rect(), _st.itemBg);
 
 	const auto &padding = _st.itemPadding;

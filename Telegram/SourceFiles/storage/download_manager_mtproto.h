@@ -59,7 +59,8 @@ public:
 		int index,
 		int amountAtRequestStart,
 		crl::time timeAtRequestStart,
-		int partSize);
+		int partSize,
+		bool floodDelayed);
 	void checkSendNextAfterSuccess(MTP::DcId dcId);
 	[[nodiscard]] int chooseSessionIndex(MTP::DcId dcId) const;
 
@@ -201,6 +202,7 @@ private:
 		mutable int sessionIndex = 0;
 		int requestedInSession = 0;
 		crl::time sent = 0;
+		bool floodDelayed = false;
 
 		inline bool operator<(const RequestData &other) const {
 			return offset < other.offset;
@@ -283,7 +285,7 @@ private:
 		int64 offset,
 		bytes::const_span buffer);
 
-	void subscribeToNonPremiumLimit();
+	void subscribeToDelays();
 
 	const not_null<DownloadManagerMtproto*> _owner;
 	const MTP::DcId _dcId = 0;
@@ -305,7 +307,7 @@ private:
 	base::flat_map<RequestData, QByteArray> _cdnUncheckedParts;
 	mtpRequestId _cdnHashesRequestId = 0;
 
-	rpl::lifetime _nonPremiumLimitSubscription;
+	rpl::lifetime _delaysLifetime;
 
 };
 

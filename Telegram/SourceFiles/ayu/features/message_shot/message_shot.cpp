@@ -199,7 +199,7 @@ QImage addPadding(const QImage &original) {
 	paddedImage.setDevicePixelRatio(style::DevicePixelRatio());
 	paddedImage.fill(Qt::transparent);
 
-	Painter painter(&paddedImage);
+	QPainter painter(&paddedImage);
 	painter.drawImage(st::messageShotPadding, st::messageShotPadding, original);
 	painter.end();
 
@@ -353,7 +353,7 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> userpics;
 		base::flat_map<MsgId, Ui::PeerUserpicView> hiddenSenderUserpics;
 
-		Painter p(&image);
+		QPainter p(&image);
 		if (showBackground) {
 			Window::SectionWidget::PaintBackground(
 				p,

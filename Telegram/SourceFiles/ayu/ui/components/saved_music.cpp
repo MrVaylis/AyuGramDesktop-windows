@@ -68,7 +68,7 @@ QColor GetNoCoverBgColor(std::optional<QColor> overrideBg) {
 }
 
 void PaintCoverBackground(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		const QRect &bounds,
 		const ResultCover &cover,
@@ -90,7 +90,7 @@ void PaintCoverBackground(
 }
 
 void PaintCoverImage(
-		Painter &p,
+		QPainter &p,
 		const ResultCover &cover,
 		int size,
 		float64 opacity) {
@@ -124,7 +124,7 @@ QPixmap MakeNoCoverImage(const QSize &size) {
 
 	auto image = QImage(size, QImage::Format_ARGB32);
 	{
-		auto p = Painter(&image);
+		auto p = QPainter(&image);
 		auto hq = PainterHighQualityEnabler(p);
 
 		const auto bgColor = Window::Theme::IsNightMode()
@@ -435,7 +435,7 @@ void AyuMusicButton::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto size = MusicButtonCoverSize();
 

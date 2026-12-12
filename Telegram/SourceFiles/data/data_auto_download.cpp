@@ -73,6 +73,9 @@ Type AutoPlayTypeFromDocument(not_null<DocumentData*> document) {
 	if (user > 0) {
 		return user;
 	}
+	if (type == Type::Photo || type == Type::File) {
+		return data.downloadLimit(source);
+	}
 	const auto fallback = Defaults().bytesLimit(source, type);
 	return (fallback > 0) ? fallback : kDefaultMaxSize;
 }
@@ -108,6 +111,7 @@ void SetDefaultsForSource(Full &data, Source source) {
 }
 
 void SetDisabledForSource(Full &data, Source source) {
+	data.setDownloadLimit(source, data.downloadLimit(source));
 	for (const auto type : enums_view<Type>(kTypesCount)) {
 		data.setBytesLimit(source, type, 0);
 	}
@@ -232,6 +236,25 @@ int64 Full::bytesLimit(Source source, Type type) const {
 	return setOrDefault(source, type).bytesLimit(type);
 }
 
+int64 Full::downloadLimit(Source source) const {
+	const auto active = std::max(
+		bytesLimit(source, Type::Photo),
+		bytesLimit(source, Type::File));
+	if (active > 0) {
+		return active;
+	}
+	const auto &saved = _downloadLimits[static_cast<int>(source)];
+	return saved.hasValue() ? saved.bytesLimit() : kDefaultMaxSize;
+}
+
+void Full::setDownloadLimit(Source source, int64 bytesLimit) {
+	const auto index = static_cast<int>(source);
+	Expects(index >= 0 && index < kSourcesCount);
+	Expects(bytesLimit > 0);
+
+	_downloadLimits[index].setBytesLimit(bytesLimit);
+}
+
 void Full::setPeerOverride(PeerId peerId, Override value) {
 	if (value == Override::Default) {
 		_peerOverrides.remove(peerId);
@@ -258,6 +281,7 @@ QByteArray Full::serialize() const {
 	size += kSourcesCount * kTypesCount * sizeof(qint32);
 	size += sizeof(qint32);
 	size += _peerOverrides.size() * (sizeof(quint64) + sizeof(qint8));
+	size += kSourcesCount * sizeof(qint32);
 	result.reserve(size);
 	{
 		auto buffer = QBuffer(&result);
@@ -274,6 +298,9 @@ QByteArray Full::serialize() const {
 			stream
 				<< SerializePeerId(peerId)
 				<< qint8(static_cast<char>(override));
+		}
+		for (const auto &limit : _downloadLimits) {
+			stream << limit.serialize();
 		}
 	}
 	return result;
@@ -338,6 +365,18 @@ bool Full::setFromSerialized(const QByteArray &serialized) {
 			}
 		}
 	}
+	if (version == kVersion && !stream.atEnd()) {
+		for (auto &limit : temp._downloadLimits) {
+			auto value = qint32();
+			stream >> value;
+			if (stream.status() != QDataStream::Ok
+				|| !value
+				|| !limit.setFromSerialized(value)) {
+				return false;
+			}
+		}
+	}
+	_downloadLimits = temp._downloadLimits;
 	_data = temp._data;
 	_peerOverrides = std::move(temp._peerOverrides);
 	return true;

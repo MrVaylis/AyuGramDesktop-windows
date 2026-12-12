@@ -98,6 +98,9 @@ public:
 		int64 fileSize) const;
 	[[nodiscard]] int64 bytesLimit(Source source, Type type) const;
 
+	[[nodiscard]] int64 downloadLimit(Source source) const;
+	void setDownloadLimit(Source source, int64 bytesLimit);
+
 	void setPeerOverride(PeerId peerId, Override value);
 	[[nodiscard]] Override peerOverride(PeerId peerId) const;
 	void enumeratePeerOverrides(
@@ -114,6 +117,7 @@ private:
 	[[nodiscard]] const Set &setOrDefault(Source source, Type type) const;
 
 	std::array<Set, kSourcesCount> _data;
+	std::array<Single, kSourcesCount> _downloadLimits;
 	base::flat_map<PeerId, Override> _peerOverrides;
 
 };

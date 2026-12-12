@@ -32,7 +32,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace {
 
 constexpr auto kMegabyte = 1024 * 1024;
-constexpr auto kDefaultDownloadLimit = 10 * kMegabyte;
 constexpr auto kDefaultAutoPlayLimit = 50 * kMegabyte;
 
 using Type = Data::AutoDownload::Type;
@@ -236,7 +235,7 @@ void AutoDownloadBox::setupContent() {
 	const auto downloadLimit = AddSizeLimitSlider(
 		content,
 		*downloadValues,
-		kDefaultDownloadLimit);
+		settings->downloadLimit(_source));
 
 	AddSkip(content);
 	AddSubsectionTitle(content, tr::lng_media_auto_play());
@@ -400,7 +399,10 @@ void AutoDownloadBox::setupContent() {
 			_source);
 		const auto exceptionsChanged = (current.always != staged->always)
 			|| (current.never != staged->never);
-		const auto exceptionsAllowMore = ranges::any_of(
+		const auto previousLimit = settings->downloadLimit(_source);
+		const auto limitChanged = (*downloadLimit != previousLimit);
+		const auto exceptionsAllowMore = (!staged->always.empty()
+			&& *downloadLimit > previousLimit) || ranges::any_of(
 			staged->always,
 			[&](PeerId id) { return !current.always.contains(id); }
 		) || ranges::any_of(
@@ -413,6 +415,9 @@ void AutoDownloadBox::setupContent() {
 			current.always,
 			[&](PeerId id) { return !staged->always.contains(id); });
 
+		if (limitChanged || changed) {
+			settings->setDownloadLimit(_source, *downloadLimit);
+		}
 		if (changed) {
 			for (const auto &[type, enabled] : values) {
 				const auto value = enabled ? limitByType(type) : 0;
@@ -448,7 +453,7 @@ void AutoDownloadBox::setupContent() {
 				settings->setPeerOverride(peerId, Override::ForceDeny);
 			}
 		}
-		if (changed || hiddenChanged || exceptionsChanged) {
+		if (changed || hiddenChanged || exceptionsChanged || limitChanged) {
 			_session->saveSettingsDelayed();
 		}
 		if (allowMoreTypes.contains(Type::Photo) || exceptionsAllowMore) {

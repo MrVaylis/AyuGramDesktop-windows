@@ -9344,9 +9344,13 @@ bool OverlayWidget::filterApplicationEvent(
 		const auto key = LayoutIndependentKey(event);
 		const auto ctrl = event->modifiers().testFlag(Qt::ControlModifier);
 		if (key == Qt::Key_F && ctrl && _streamed) {
-			playbackToggleFullScreen();
+			event->accept();
+			if (!event->isAutoRepeat()) {
+				playbackToggleFullScreen();
+			}
 			return true;
 		} else if (key == Qt::Key_0 && ctrl) {
+			event->accept();
 			zoomReset();
 			return true;
 		} else if (event == QKeySequence::SaveAs

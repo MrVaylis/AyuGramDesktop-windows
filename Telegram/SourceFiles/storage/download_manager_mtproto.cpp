@@ -106,7 +106,9 @@ bool DownloadManagerMtproto::Queue::empty() const {
 	return _tasks.empty();
 }
 
-auto DownloadManagerMtproto::Queue::nextTask(bool onlyHighestPriority) const
+auto DownloadManagerMtproto::Queue::nextTask(
+		bool onlyHighestPriority,
+		int maxPartSize) const
 -> Task* {
 	if (_tasks.empty()) {
 		return nullptr;
@@ -119,7 +121,8 @@ auto DownloadManagerMtproto::Queue::nextTask(bool onlyHighestPriority) const
 		? ranges::find_if(_tasks, notHighestPriority)
 		: end(_tasks);
 	const auto readyToLoadPart = [&](const Enqueued &enqueued) {
-		return enqueued.task->readyToLoadPart();
+		return enqueued.task->partSize() <= maxPartSize
+			&& enqueued.task->readyToLoadPart();
 	};
 	const auto first = ranges::find_if(
 		ranges::make_subrange(begin(_tasks), till),
@@ -206,26 +209,31 @@ void DownloadManagerMtproto::checkSendNextAfterSuccess(MTP::DcId dcId) {
 bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 	const auto &balanceData = _balanceData[dcId];
 	const auto &sessions = balanceData.sessions;
-	const auto bestIndex = [&] {
-		const auto proj = [](const DcSessionBalanceData &data) {
-			return (data.requested < data.maxWaitedAmount)
-				? data.requested
-				: kMaxWaitedInSession;
-		};
-		const auto j = ranges::min_element(sessions, ranges::less(), proj);
-		return (j->requested + kDownloadPartSize <= j->maxWaitedAmount)
-			? (j - begin(sessions))
-			: -1;
-	}();
-	if (bestIndex < 0) {
+	auto maxPartSize = 0;
+	for (const auto &session : sessions) {
+		maxPartSize = std::max(
+			maxPartSize,
+			session.maxWaitedAmount - session.requested);
+	}
+	if (maxPartSize < kDownloadPartSize) {
 		return false;
 	}
 	const auto onlyHighestPriority = (balanceData.totalRequested > 0);
-	if (const auto task = queue.nextTask(onlyHighestPriority)) {
-		task->loadPart(bestIndex);
-		return true;
+	const auto task = queue.nextTask(onlyHighestPriority, maxPartSize);
+	if (!task) {
+		return false;
 	}
-	return false;
+	const auto partSize = task->partSize();
+	const auto proj = [&](const DcSessionBalanceData &data) {
+		return (data.requested + partSize <= data.maxWaitedAmount)
+			? data.requested
+			: kMaxWaitedInSession;
+	};
+	const auto j = ranges::min_element(sessions, ranges::less(), proj);
+	Assert(j != end(sessions));
+	Assert(j->requested + partSize <= j->maxWaitedAmount);
+	task->loadPart(int(j - begin(sessions)));
+	return true;
 }
 
 int DownloadManagerMtproto::changeRequestedAmount(
@@ -692,6 +700,10 @@ void DownloadMtprotoTask::requestMoreCdnFileHashes() {
 		if (j == _cdnFileHashes.cend()) {
 			break;
 		}
+		if (j->second.limit <= 0) {
+			cancelOnFail();
+			return;
+		}
 		from += j->second.limit;
 	}
 
@@ -699,7 +711,7 @@ void DownloadMtprotoTask::requestMoreCdnFileHashes() {
 		MTP_bytes(_cdnToken),
 		MTP_long(from)
 	)).done([=](const MTPVector<MTPFileHash> &result, mtpRequestId id) {
-		getCdnFileHashesDone(result, id);
+		getCdnFileHashesDone(result, id, from);
 	}).fail([=](const MTP::Error &error, mtpRequestId id) {
 		cdnPartFailed(error, id);
 	}).toDC(shiftedDcId).send();
@@ -789,7 +801,7 @@ void DownloadMtprotoTask::cdnPartLoaded(const MTPupload_CdnFile &result, mtpRequ
 		auto buffer = bytes::make_detached_span(decryptInPlace);
 		MTP::aesCtrEncrypt(buffer, key.data(), &state);
 
-		switch (checkCdnFileHash(requestData.offset, buffer)) {
+		switch (checkCdnFileHash(requestData.offset, buffer).result) {
 		case CheckCdnHashResult::NoHash: {
 			_cdnUncheckedParts.emplace(requestData, decryptInPlace);
 			requestMoreCdnFileHashes();
@@ -809,9 +821,10 @@ void DownloadMtprotoTask::cdnPartLoaded(const MTPupload_CdnFile &result, mtpRequ
 	});
 }
 
-DownloadMtprotoTask::CheckCdnHashResult DownloadMtprotoTask::checkCdnFileHash(
+auto DownloadMtprotoTask::checkCdnFileHash(
 		int64 offset,
-		bytes::const_span buffer) {
+		bytes::const_span buffer)
+-> CdnHashCheck {
 	// The server hashes parts of its own size, which can be smaller than
 	// ours, so check the buffer slice by slice.
 	const auto size = int(buffer.size());
@@ -819,17 +832,20 @@ DownloadMtprotoTask::CheckCdnHashResult DownloadMtprotoTask::checkCdnFileHash(
 	while (checked < size) {
 		const auto i = _cdnFileHashes.find(offset + checked);
 		if (i == _cdnFileHashes.cend()) {
-			return CheckCdnHashResult::NoHash;
+			return { CheckCdnHashResult::NoHash, checked };
 		}
 		const auto limit = std::min(i->second.limit, size - checked);
+		if (limit <= 0) {
+			return { CheckCdnHashResult::Invalid, checked };
+		}
 		const auto realHash = openssl::Sha256(buffer.subspan(checked, limit));
 		const auto receivedHash = bytes::make_span(i->second.hash);
 		if (bytes::compare(realHash, receivedHash)) {
-			return CheckCdnHashResult::Invalid;
+			return { CheckCdnHashResult::Invalid, checked };
 		}
 		checked += limit;
 	}
-	return CheckCdnHashResult::Good;
+	return { CheckCdnHashResult::Good, checked };
 }
 
 void DownloadMtprotoTask::reuploadDone(
@@ -844,7 +860,8 @@ void DownloadMtprotoTask::reuploadDone(
 
 void DownloadMtprotoTask::getCdnFileHashesDone(
 		const MTPVector<MTPFileHash> &result,
-		mtpRequestId requestId) {
+		mtpRequestId requestId,
+		int64 requestedOffset) {
 	Expects(_cdnHashesRequestId == requestId);
 
 	const auto requestData = finishSentRequest(
@@ -862,8 +879,13 @@ void DownloadMtprotoTask::getCdnFileHashesDone(
 		const auto uncheckedData = i->first;
 		const auto uncheckedBytes = bytes::make_span(i->second);
 
-		switch (checkCdnFileHash(uncheckedData.offset, uncheckedBytes)) {
+		const auto check = checkCdnFileHash(uncheckedData.offset, uncheckedBytes);
+		switch (check.result) {
 		case CheckCdnHashResult::NoHash: {
+			if (uncheckedData.offset <= requestedOffset
+				&& requestedOffset < uncheckedData.offset + check.verifiedBytes) {
+				someMoreChecked = true;
+			}
 			++i;
 		} break;
 

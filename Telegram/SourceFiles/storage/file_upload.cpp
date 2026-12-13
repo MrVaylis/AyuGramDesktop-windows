@@ -691,7 +691,14 @@ void Uploader::stopSessions() {
 }
 
 QByteArray Uploader::readDocPart(not_null<Entry*> entry) {
+	const auto offset = int64(entry->docPartsSent) * entry->docPartSize;
+	const auto expected = std::min(
+		int64(entry->docPartSize),
+		entry->docSize - offset);
 	const auto checked = [&](QByteArray result) {
+		if (expected <= 0 || result.size() != expected) {
+			return QByteArray();
+		}
 		if ((entry->file->type == SendMediaType::File
 			|| entry->file->type == SendMediaType::ThemeFile
 			|| entry->file->type == SendMediaType::Audio
@@ -699,26 +706,28 @@ QByteArray Uploader::readDocPart(not_null<Entry*> entry) {
 			&& entry->docSize <= kUseBigFilesFrom) {
 			entry->md5Hash.feed(result.data(), result.size());
 		}
-		if (result.isEmpty()
-			|| (result.size() > entry->docPartSize)
-			|| ((result.size() < entry->docPartSize
-				&& entry->docPartsSent + 1 != entry->docPartsCount))) {
-			return QByteArray();
-		}
 		return result;
 	};
 	const auto &content = entry->file->content;
 	if (!content.isEmpty()) {
-		const auto offset = entry->docPartsSent * entry->docPartSize;
+		if (content.size() != entry->docSize) {
+			return QByteArray();
+		}
 		return checked(content.mid(offset, entry->docPartSize));
 	} else if (!entry->docFile) {
 		const auto filepath = entry->file->filepath;
 		entry->docFile = std::make_unique<QFile>(filepath);
-		if (!entry->docFile->open(QIODevice::ReadOnly)) {
+		if (!entry->docFile->open(QIODevice::ReadOnly)
+			|| entry->docFile->size() != entry->docSize) {
 			return QByteArray();
 		}
 	}
-	return checked(entry->docFile->read(entry->docPartSize));
+	auto result = entry->docFile->read(entry->docPartSize);
+	if (entry->docPartsSent + 1 == entry->docPartsCount
+		&& entry->docFile->size() != entry->docSize) {
+		return QByteArray();
+	}
+	return checked(std::move(result));
 }
 
 bool Uploader::canAddDcIndex() const {
@@ -1111,6 +1120,10 @@ void Uploader::maybeFinishFront() {
 			&& entry.docPartsSent >= entry.docPartsCount
 			&& !entry.partsWaiting
 			&& !entry.docPartsWaiting) {
+			if (entry.docSentSize != entry.docSize) {
+				failed(entry.itemId);
+				return;
+			}
 			finishFront();
 		} else {
 			break;

@@ -78,7 +78,9 @@ private:
 		void remove(not_null<Task*> task);
 		void resetGeneration();
 		[[nodiscard]] bool empty() const;
-		[[nodiscard]] Task *nextTask(bool onlyHighestPriority) const;
+		[[nodiscard]] Task *nextTask(
+			bool onlyHighestPriority,
+			int maxPartSize) const;
 		void removeSession(int index);
 
 	private:
@@ -176,7 +178,6 @@ public:
 		int requestId,
 		const QByteArray &current);
 
-protected:
 	// Fixed for the whole lifetime of the task: request offsets are
 	// stepped by it and the requested amounts are accounted with it,
 	// including from the destructor.
@@ -184,6 +185,7 @@ protected:
 		return _partSize;
 	}
 
+protected:
 	[[nodiscard]] bool haveSentRequests() const;
 	[[nodiscard]] bool haveSentRequestForOffset(int64 offset) const;
 	void cancelAllRequests();
@@ -219,6 +221,10 @@ private:
 		Invalid,
 		Good,
 	};
+	struct CdnHashCheck {
+		CheckCdnHashResult result;
+		int verifiedBytes = 0;
+	};
 	enum class FinishRequestReason {
 		Success,
 		Redirect,
@@ -251,7 +257,8 @@ private:
 	void requestMoreCdnFileHashes();
 	void getCdnFileHashesDone(
 		const MTPVector<MTPFileHash> &result,
-		mtpRequestId requestId);
+		mtpRequestId requestId,
+		int64 requestedOffset);
 
 	bool partLoaded(int64 offset, const QByteArray &bytes);
 
@@ -281,7 +288,7 @@ private:
 		const QByteArray &encryptionIV,
 		const QVector<MTPFileHash> &hashes);
 
-	[[nodiscard]] CheckCdnHashResult checkCdnFileHash(
+	[[nodiscard]] CdnHashCheck checkCdnFileHash(
 		int64 offset,
 		bytes::const_span buffer);
 

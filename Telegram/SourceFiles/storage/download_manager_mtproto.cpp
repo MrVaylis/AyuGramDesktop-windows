@@ -1062,7 +1062,7 @@ void DownloadMtprotoTask::removeFromQueue() {
 bool DownloadMtprotoTask::partLoaded(
 		int64 offset,
 		const QByteArray &bytes) {
-	if (bytes.size() > Storage::kDownloadPartSize) {
+	if (bytes.size() > partSize()) {
 		cancelOnFail();
 		return false;
 	}

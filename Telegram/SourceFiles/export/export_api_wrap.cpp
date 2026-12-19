@@ -1990,7 +1990,11 @@ void ApiWrap::requestMessagesRangeCount(
 			error("Unexpected messagesNotModified received.");
 			return;
 		}
-		const auto eligible = std::min(count, totalCount);
+		// Поиск может не вернуть служебные сообщения из истории форума.
+		const auto checkHistory = !count
+			&& _chatProcess->info.isForum
+			&& !_chatProcess->info.onlyMyMessages;
+		const auto eligible = checkHistory ? totalCount : std::min(count, totalCount);
 		messagesCountLoaded(
 			localSplitIndex,
 			eligible,
@@ -2734,6 +2738,9 @@ void ApiWrap::requestChatMessages(
 			Expects(_chatProcess != nullptr);
 
 			if (error.type() == u"CHANNEL_PRIVATE"_q) {
+				if (_directExport && _chatProcess->info.isForum) {
+					return false;
+				}
 				if (realPeerInput.type() == mtpc_inputPeerChannel
 					&& !_chatProcess->info.onlyMyMessages) {
 

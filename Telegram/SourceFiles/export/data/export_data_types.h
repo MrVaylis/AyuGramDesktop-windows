@@ -667,6 +667,7 @@ struct Chat {
 	Utf8String title;
 	Utf8String username;
 	uint8 colorIndex = 0;
+	bool isForum = false;
 	bool isMonoforum = false;
 	bool isBroadcast = false;
 	bool isSupergroup = false;
@@ -1314,6 +1315,8 @@ struct Message {
 	PeerId savedFromChatId = 0;
 	Utf8String signature;
 	UserId viaBotId = 0;
+	int32 topicId = 0;
+	Utf8String topicTitle;
 	int32 replyToMsgId = 0;
 	PeerId replyToPeerId = 0;
 	std::vector<TextPart> text;
@@ -1412,6 +1415,7 @@ struct DialogInfo {
 	// Filled after the whole dialogs list is accumulated.
 	bool onlyMyMessages = false;
 	bool isLeftChannel = false;
+	bool isForum = false;
 	bool isMonoforum = false;
 	QString relativePath;
 
@@ -1450,6 +1454,11 @@ struct MessagesSlice {
 	std::vector<Message> list;
 	std::map<PeerId, Peer> peers;
 };
+
+void ApplyForumTopics(
+	MessagesSlice &slice,
+	PeerId peerId,
+	const MTPVector<MTPForumTopic> &topics);
 
 MessagesSlice ParseMessagesSlice(
 	ParseMediaContext &context,

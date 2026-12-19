@@ -1141,7 +1141,7 @@ void Filler::addExportChat() {
 	}
 	const auto peer = _peer;
 	const auto navigation = _controller;
-	if (const auto topic = _thread->asTopic()) {
+	if (const auto topic = _thread ? _thread->asTopic() : nullptr) {
 		const auto topicRootId = topic->rootId();
 		_addAction(
 			tr::lng_profile_export_topic(tr::now),
@@ -1937,6 +1937,7 @@ void Filler::fillChatsListActions() {
 	addCreateTopic();
 	addInfo();
 	addViewAsMessages();
+	addExportChat();
 	const auto &all = _peer->forum()->topicsList()->indexed()->all();
 	if (all.size() > kTopicsSearchMinCount) {
 		addSearchTopics();

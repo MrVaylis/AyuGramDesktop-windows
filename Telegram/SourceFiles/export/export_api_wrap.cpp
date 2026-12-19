@@ -2647,6 +2647,12 @@ void ApiWrap::requestMessagesSlice() {
 				data.vusers(),
 				data.vchats(),
 				_chatProcess->info.relativePath);
+			if (_chatProcess->info.isForum) {
+				Data::ApplyForumTopics(
+					slice,
+					_chatProcess->info.peerId,
+					data.vtopics());
+			}
 			if (_settings->singlePeerTill > 0
 				&& ranges::any_of(slice.list, [&](const Data::Message &message) {
 					return message.date >= _settings->singlePeerTill;

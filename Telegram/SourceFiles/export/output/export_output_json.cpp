@@ -1531,11 +1531,15 @@ QByteArray SerializeMessage(
 		const QString &internalLinksDomain) {
 	using namespace Data;
 
+	const auto topicId = message.topicId
+		? NumberToString(message.topicId)
+		: QByteArray();
 	if (v::is<UnsupportedMedia>(message.media.content)
 		&& !message.richMessage) {
 		return SerializeObject(context, {
 			{ "id", Data::NumberToString(message.id) },
-			{ "type", SerializeString("unsupported") }
+			{ "type", SerializeString("unsupported") },
+			{ "topic_id", topicId }
 		});
 	}
 
@@ -1556,6 +1560,10 @@ QByteArray SerializeMessage(
 
 	auto values = std::vector<std::pair<QByteArray, QByteArray>>{
 	{ "id", NumberToString(message.id) },
+	{ "topic_id", topicId },
+	{ "topic_title", message.topicTitle.isEmpty()
+		? QByteArray()
+		: SerializeString(message.topicTitle) },
 	{
 		"type",
 		SerializeString(!v::is_null(message.action.content)

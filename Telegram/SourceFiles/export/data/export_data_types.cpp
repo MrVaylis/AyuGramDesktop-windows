@@ -2115,6 +2115,7 @@ Chat ParseChat(const MTPChat &data) {
 			}, [](const MTPDinputPeerColorCollectible &) {
 			});
 		}
+		result.isForum = data.is_forum() && data.is_megagroup();
 		result.isMonoforum = data.is_monoforum();
 		result.isBroadcast = data.is_broadcast();
 		result.isSupergroup = data.is_megagroup();
@@ -2909,6 +2910,10 @@ Message ParseMessage(
 			}
 			if (const auto replyTo = data.vreply_to()) {
 				replyTo->match([&](const MTPDmessageReplyHeader &data) {
+					if (data.is_forum_topic()) {
+						result.topicId = data.vreply_to_top_id().value_or(
+							data.vreply_to_msg_id().value_or_empty());
+					}
 					if (const auto replyToMsg = data.vreply_to_msg_id()) {
 						result.replyToMsgId = replyToMsg->v;
 						result.replyToPeerId = data.vreply_to_peer_id()
@@ -3302,6 +3307,7 @@ DialogsInfo ParseDialogsInfo(const MTPmessages_Dialogs &data) {
 				info.migratedToChannelId = peer.chat()
 					? peer.chat()->migratedToChannelId
 					: 0;
+				info.isForum = peer.chat() && peer.chat()->isForum;
 				info.isMonoforum = peer.chat()
 					&& peer.chat()->isMonoforum;
 				info.monoforumBroadcastInput = peer.chat()
@@ -3345,6 +3351,7 @@ DialogInfo DialogInfoFromChat(const Chat &data) {
 	result.topMessageId = 0;
 	result.type = DialogTypeFromChat(data);
 	result.migratedToChannelId = data.migratedToChannelId;
+	result.isForum = data.isForum;
 	result.isMonoforum = data.isMonoforum;
 	if (data.isMonoforumAdmin) {
 		result.monoforumBroadcastInput = data.monoforumBroadcastInput;
@@ -3498,6 +3505,36 @@ void FinalizeDialogsInfo(DialogsInfo &info, const Settings &settings) {
 		const auto number = Data::NumberToString(++index, digits, '0');
 		dialog.relativePath = "chats/chat_" + number + '/';
 		dialog.onlyMyMessages = true;
+	}
+}
+
+void ApplyForumTopics(
+		MessagesSlice &slice,
+		PeerId peerId,
+		const MTPVector<MTPForumTopic> &topics) {
+	auto titles = std::map<int32, Utf8String>();
+	for (const auto &topic : topics.v) {
+		topic.match([&](const MTPDforumTopic &data) {
+			if (ParsePeerId(data.vpeer()) == peerId && !data.is_title_missing()) {
+				titles.emplace(data.vid().v, ParseString(data.vtitle()));
+			}
+		}, [](const MTPDforumTopicDeleted &) {
+		});
+	}
+	for (auto &message : slice.list) {
+		const auto &action = message.action.content;
+		if (v::is<ActionTopicCreate>(action)) {
+			message.topicId = message.id;
+			message.topicTitle = v::get<ActionTopicCreate>(action).title;
+		} else if (v::is<ActionTopicEdit>(action)) {
+			message.topicTitle = v::get<ActionTopicEdit>(action).title;
+		}
+		if (!message.topicId) {
+			message.topicId = 1;
+		}
+		if (const auto i = titles.find(message.topicId); i != titles.end()) {
+			message.topicTitle = i->second;
+		}
 	}
 }
 

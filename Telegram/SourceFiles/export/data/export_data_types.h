@@ -977,7 +977,9 @@ struct ActionTopicCreate {
 
 struct ActionTopicEdit {
 	Utf8String title;
-	std::optional<uint64> iconEmojiId = 0;
+	std::optional<uint64> iconEmojiId;
+	std::optional<bool> closed;
+	std::optional<bool> hidden;
 };
 
 struct ActionSuggestProfilePhoto {

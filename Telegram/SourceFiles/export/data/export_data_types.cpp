@@ -2599,7 +2599,9 @@ ServiceAction ParseServiceAction(
 		result.content = content;
 	}, [&](const MTPDmessageActionTopicCreate &data) {
 		auto content = ActionTopicCreate();
-		content.title = ParseString(data.vtitle());
+		if (!data.is_title_missing()) {
+			content.title = ParseString(data.vtitle());
+		}
 		result.content = content;
 	}, [&](const MTPDmessageActionTopicEdit &data) {
 		auto content = ActionTopicEdit();
@@ -2608,6 +2610,12 @@ ServiceAction ParseServiceAction(
 		}
 		if (const auto icon = data.vicon_emoji_id()) {
 			content.iconEmojiId = icon->v;
+		}
+		if (const auto closed = data.vclosed()) {
+			content.closed = (closed->type() == mtpc_boolTrue);
+		}
+		if (const auto hidden = data.vhidden()) {
+			content.hidden = (hidden->type() == mtpc_boolTrue);
 		}
 		result.content = content;
 	}, [&](const MTPDmessageActionSuggestProfilePhoto &data) {
@@ -2910,8 +2918,12 @@ Message ParseMessage(
 				result.fromId = result.peerId;
 			}
 			if (const auto replyTo = data.vreply_to()) {
+				auto topicEdit = false;
+				if constexpr (MTPDmessageService::Is<decltype(data)>()) {
+					topicEdit = data.vaction().type() == mtpc_messageActionTopicEdit;
+				}
 				replyTo->match([&](const MTPDmessageReplyHeader &data) {
-					if (data.is_forum_topic()) {
+					if (data.is_forum_topic() || topicEdit) {
 						result.topicId = data.vreply_to_top_id().value_or(
 							data.vreply_to_msg_id().value_or_empty());
 					}

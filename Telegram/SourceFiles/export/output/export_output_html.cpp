@@ -4174,6 +4174,12 @@ auto HtmlWriter::Wrap::pushMessage(
 				+ QString::number(*data.iconEmojiId).toUtf8()
 				+ "&raquo;");
 		}
+		if (data.closed) {
+			parts.push_back(*data.closed ? "closed" : "reopened");
+		}
+		if (data.hidden) {
+			parts.push_back(*data.hidden ? "hidden" : "unhidden");
+		}
 		return serviceFrom + " changed topic " + parts.join(',');
 	}, [&](const ActionSuggestProfilePhoto &data) {
 		return serviceFrom + " suggests to use this photo";

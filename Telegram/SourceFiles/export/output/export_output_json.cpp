@@ -1907,6 +1907,12 @@ QByteArray SerializeMessage(
 		if (data.iconEmojiId) {
 			push("new_icon_emoji_id", *data.iconEmojiId);
 		}
+		if (data.closed) {
+			push("closed", *data.closed);
+		}
+		if (data.hidden) {
+			push("hidden", *data.hidden);
+		}
 	}, [&](const ActionSuggestProfilePhoto &data) {
 		pushActor();
 		pushAction("suggest_profile_photo");

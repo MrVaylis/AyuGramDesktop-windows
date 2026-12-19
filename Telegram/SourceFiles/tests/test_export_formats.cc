@@ -1679,6 +1679,24 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	forum.slices.push_back({
 		.wire = { TextMessage(direct), TextMessage(nested) },
 	});
+	using EditFlag = MTPDmessageActionTopicEdit::Flag;
+	forum.slices.push_back({ .wire = { MTP_messageService(
+		MTP_flags(MTPDmessageService::Flag::f_from_id
+			| MTPDmessageService::Flag::f_reply_to),
+		MTP_int(14),
+		peerToMTP(peerFromUser(UserId(kAliceId))),
+		peerToMTP(forum.info.peerId),
+		MTPPeer(),
+		ReplyHeader(11),
+		MTP_int(kMessageDate + 3),
+		MTP_messageActionTopicEdit(
+			MTP_flags(EditFlag::f_closed | EditFlag::f_hidden),
+			MTPstring(),
+			MTPlong(),
+			MTP_boolTrue(),
+			MTP_boolFalse()),
+		MTPMessageReactions(),
+		MTPint()) } });
 	auto &general = forum.slices.emplace_back();
 	for (auto i = 0; i <= kMessagesPerPage; ++i) {
 		general.wire.push_back(TextMessage(
@@ -1698,12 +1716,13 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	const auto second = ReadFile(folder + "topic_11_messages.html");
 	if (!ReadFile(folder + "messages.html").contains("topics.html")
 		|| !menu.contains("A &amp; B #10 (3)")
-		|| !menu.contains("A &amp; B #11 (1)")
+		|| !menu.contains("A &amp; B #11 (2)")
 		|| !menu.contains("topic_1_messages.html")
 		|| !first.contains("Nested post")
 		|| !first.contains("Direct post")
 		|| first.contains("General post")
-		|| second.isEmpty()
+		|| !second.contains("changed topic closed,unhidden")
+		|| second.contains("icon to")
 		|| second.contains("Direct post")
 		|| !ReadFile(folder + "topic_1_messages2.html").contains(
 			"topic_1_messages.html")) {
@@ -1711,11 +1730,17 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	}
 	const auto json = IndexJson(QJsonDocument::fromJson(
 		ReadFile(root + "result.json")).object());
-	if (json.size() != 1 || json.front().messages.size() != kMessagesPerPage + 5) {
+	if (json.size() != 1 || json.front().messages.size() != kMessagesPerPage + 6) {
 		return u"incomplete forum JSON"_q;
 	}
 	for (const auto &[id, message] : json.front().messages) {
-		const auto topic = (id >= 20) ? 1 : (id == 11) ? 11 : 10;
+		const auto topic = (id >= 20) ? 1 : (id == 11 || id == 14) ? 11 : 10;
+		if (id == 14
+			&& (!message.value(u"closed"_q).toBool()
+				|| message.value(u"hidden"_q).toBool(true)
+				|| message.contains(u"new_icon_emoji_id"_q))) {
+			return u"lost topic state change"_q;
+		}
 		if (message.value(u"topic_id"_q).toInt() != topic) {
 			return u"incorrect topic for %1"_q.arg(id);
 		}

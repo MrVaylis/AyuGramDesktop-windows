@@ -3379,6 +3379,9 @@ public:
 
 	[[nodiscard]] Result writeBlock(const QByteArray &block);
 
+	void suspend() {
+		_file.suspend();
+	}
 	[[nodiscard]] Result close();
 
 	[[nodiscard]] QString relativePath(const QString &path) const;
@@ -6476,52 +6479,89 @@ Result HtmlWriter::writeDialogsStart(const Data::DialogsInfo &data) {
 }
 
 Result HtmlWriter::writeDialogStart(const Data::DialogInfo &data) {
-	Expects(_chat == nullptr);
+	Expects(_history.file == nullptr);
 	if (const auto result = WriteAvatarManifest(data, _settings.path, _stats);
 		!result) {
 		return result;
 	}
 
-	_chat = fileWithRelativePath(data.relativePath + messagesFile(0));
-	_chatFileEmpty = true;
-	_messagesCount = 0;
-	_dateMessageId = 0;
-	_lastMessageInfo = nullptr;
-	_lastMessageIdsPerFile.clear();
+	_history = History();
+	_history.file = fileWithRelativePath(data.relativePath + messagesFile(0));
+	_topics.clear();
 	_dialog = data;
 	return Result::Success();
 }
 
 Result HtmlWriter::writeDialogSlice(const Data::MessagesSlice &data) {
-	Expects(_chat != nullptr);
+	Expects(_history.file != nullptr);
 	Expects(!data.list.empty());
 
-	const auto messageLinkWrapper = [&](int messageId, QByteArray text) {
-		return wrapMessageLink(messageId, text);
-	};
-	auto oldIndex = (_messagesCount > 0)
-		? ((_messagesCount - 1) / kMessagesInFile)
-		: 0;
-	auto previous = _lastMessageInfo.get();
-	auto saved = std::optional<MessageInfo>();
-	auto block = QByteArray();
+	auto all = std::vector<const Data::Message*>();
+	auto grouped = std::map<int, std::vector<const Data::Message*>>();
 	for (const auto &message : data.list) {
 		if (Data::SkipMessageByDate(message, _settings)) {
 			continue;
 		}
-		const auto newIndex = (_messagesCount / kMessagesInFile);
+		all.push_back(&message);
+		if (_dialog.isForum) {
+			const auto id = message.topicId ? message.topicId : 1;
+			grouped[id].push_back(&message);
+			auto &topic = _topics[id];
+			topic.topicId = id;
+			if (!message.topicTitle.isEmpty()) {
+				topic.title = message.topicTitle;
+			} else if (topic.title.isEmpty()) {
+				topic.title = (id == 1) ? "General" : "Topic";
+			}
+		}
+	}
+	if (const auto result = writeHistory(_history, all, data); !result) {
+		return result;
+	}
+	for (const auto &[id, messages] : grouped) {
+		auto &topic = _topics.at(id);
+		if (!topic.file) {
+			topic.file = fileWithRelativePath(
+				_dialog.relativePath + messagesFile(0, id));
+		}
+		if (const auto result = writeHistory(topic, messages, data); !result) {
+			return result;
+		}
+		topic.file->suspend();
+	}
+	return Result::Success();
+}
+
+Result HtmlWriter::writeHistory(
+		History &history,
+		const std::vector<const Data::Message*> &messages,
+		const Data::MessagesSlice &data) {
+	const auto messageLinkWrapper = [&](int messageId, QByteArray text) {
+		return wrapMessageLink(history, messageId, text);
+	};
+	auto oldIndex = (history.count > 0)
+		? ((history.count - 1) / kMessagesInFile)
+		: 0;
+	auto previous = history.last.get();
+	auto saved = std::optional<MessageInfo>();
+	auto block = QByteArray();
+	for (const auto item : messages) {
+		const auto &message = *item;
+		const auto newIndex = (history.count / kMessagesInFile);
 		if (oldIndex != newIndex) {
-			if (const auto result = _chat->writeBlock(block); !result) {
+			if (const auto result = history.file->writeBlock(block); !result) {
 				return result;
-			} else if (const auto next = switchToNextChatFile(newIndex)) {
-				Assert(saved.has_value() || _lastMessageInfo != nullptr);
-				const auto id = saved ? saved->id : _lastMessageInfo->id;
-				_lastMessageIdsPerFile.push_back(
-					_lastMessageIdsPerFile.empty()
+			} else if (const auto next = switchToNextChatFile(
+					history,
+					newIndex)) {
+				Assert(saved.has_value() || history.last != nullptr);
+				const auto id = saved ? saved->id : history.last->id;
+				history.lastIds.push_back(
+					history.lastIds.empty()
 						? id
-						: std::max(id, _lastMessageIdsPerFile.back()));
+						: std::max(id, history.lastIds.back()));
 				block = QByteArray();
-				_lastMessageInfo = nullptr;
+				history.last = nullptr;
 				previous = nullptr;
 				saved = std::nullopt;
 				oldIndex = newIndex;
@@ -6529,21 +6569,22 @@ Result HtmlWriter::writeDialogSlice(const Data::MessagesSlice &data) {
 				return next;
 			}
 		}
-		if (_chatFileEmpty) {
-			if (const auto result = writeDialogOpening(oldIndex); !result) {
+		if (history.empty) {
+			if (const auto result = writeDialogOpening(history, oldIndex);
+				!result) {
 				return result;
 			}
-			_chatFileEmpty = false;
+			history.empty = false;
 		}
 		const auto date = message.date;
 		if (DisplayDate(date, previous ? previous->date : 0)) {
-			block.append(_chat->pushServiceMessage(
-				--_dateMessageId,
+			block.append(history.file->pushServiceMessage(
+				--history.dateId,
 				_dialog,
 				_settings.path,
 				FormatDateText(date)));
 		}
-		const auto &[info, content] = _chat->pushMessage(
+		const auto &[info, content] = history.file->pushMessage(
 			message,
 			previous,
 			_dialog,
@@ -6553,44 +6594,80 @@ Result HtmlWriter::writeDialogSlice(const Data::MessagesSlice &data) {
 			messageLinkWrapper);
 		block.append(content);
 
-		++_messagesCount;
+		++history.count;
 		saved = info;
 		previous = &*saved;
 	}
 	if (saved) {
-		_lastMessageInfo = std::make_unique<MessageInfo>(*saved);
+		history.last = std::make_unique<MessageInfo>(*saved);
 	}
-	return block.isEmpty() ? Result::Success() : _chat->writeBlock(block);
+	return block.isEmpty() ? Result::Success() : history.file->writeBlock(block);
 }
 
 Result HtmlWriter::writeEmptySinglePeer() {
-	Expects(_chat != nullptr);
+	Expects(_history.file != nullptr);
 
-	if (!_settings.onlySinglePeer() || _messagesCount != 0) {
+	if (!_settings.onlySinglePeer() || _history.count != 0) {
 		return Result::Success();
 	}
-	Assert(_chatFileEmpty);
-	if (const auto result = writeDialogOpening(0); !result) {
+	Assert(_history.empty);
+	if (const auto result = writeDialogOpening(_history, 0); !result) {
 		return result;
 	}
-	return _chat->writeBlock(_chat->pushServiceMessage(
-		--_dateMessageId,
+	return _history.file->writeBlock(_history.file->pushServiceMessage(
+		--_history.dateId,
 		_dialog,
 		_settings.path,
 		"No exported messages"));
 }
 
+Result HtmlWriter::writeTopics() {
+	auto menu = fileWithRelativePath(_dialog.relativePath + "topics.html");
+	auto block = menu->pushHeader(
+		_dialog.name + " / Topics",
+		_dialog.relativePath + messagesFile(0));
+	block.append(menu->pushDiv("page_body chat_page"));
+	block.append(menu->pushDiv("history"));
+	const auto link = [&](int id, const QByteArray &label, int count) {
+		block.append(menu->pushTag("a", {
+			{ "class", "pagination block_link" },
+			{ "href", messagesFile(0, id).toUtf8() },
+		}));
+		block.append(SerializeString(label));
+		block.append(" (" + Data::NumberToString(count) + ")");
+		block.append(menu->popTag());
+	};
+	link(0, "All messages", _history.count);
+	for (const auto &[id, topic] : _topics) {
+		if (const auto closed = topic.file->close(); !closed) {
+			return closed;
+		}
+		topic.file->suspend();
+		link(id, topic.title + " #" + Data::NumberToString(id), topic.count);
+	}
+	if (const auto result = menu->writeBlock(block); !result) {
+		return result;
+	}
+	return menu->close();
+}
+
 Result HtmlWriter::writeDialogEnd() {
 	Expects(_settings.onlySinglePeer() || _chats != nullptr);
-	Expects(_chat != nullptr);
+	Expects(_history.file != nullptr);
 
 	if (const auto result = writeEmptySinglePeer(); !result) {
 		return result;
 	}
 
-	if (const auto closed = base::take(_chat)->close(); !closed) {
+	if (const auto closed = base::take(_history.file)->close(); !closed) {
 		return closed;
-	} else if (_settings.onlySinglePeer()) {
+	}
+	if (!_topics.empty()) {
+		if (const auto result = writeTopics(); !result) {
+			return result;
+		}
+	}
+	if (_settings.onlySinglePeer()) {
 		return Result::Success();
 	}
 
@@ -6673,9 +6750,9 @@ Result HtmlWriter::writeDialogEnd() {
 	return _chats->writeBlock(_chats->pushListEntry(
 		userpic,
 		ComposeName(userpic, DeletedString(_dialog.type)),
-		CountString(_messagesCount, _dialog.onlyMyMessages),
+		CountString(_history.count, _dialog.onlyMyMessages),
 		TypeString(_dialog.type),
-		(_messagesCount > 0
+		(_history.count > 0
 			? (_dialog.relativePath + "messages.html")
 			: QString())));
 }
@@ -6707,26 +6784,34 @@ Result HtmlWriter::writeDialogsEnd() {
 	return Result::Success();
 }
 
-Result HtmlWriter::writeDialogOpening(int index) {
+Result HtmlWriter::writeDialogOpening(History &history, int index) {
 	const auto name = (_dialog.name.isEmpty()
 		&& _dialog.lastName.isEmpty())
 		? QByteArray("Deleted Account")
 		: (_dialog.name + ' ' + _dialog.lastName);
-	auto block = _chat->pushHeader(
-		name,
-		_settings.onlySinglePeer() ? QString() : _dialogsRelativePath);
-	block.append(_chat->pushDiv("page_body chat_page"));
-	block.append(_chat->pushDiv("history"));
+	auto block = history.file->pushHeader(
+		history.topicId
+			? (history.title + " #" + Data::NumberToString(history.topicId))
+			: name,
+		history.topicId
+			? (_dialog.relativePath + "topics.html")
+			: _settings.onlySinglePeer() ? QString() : _dialogsRelativePath);
+	block.append(history.file->pushDiv("page_body chat_page"));
+	block.append(history.file->pushDiv("history"));
+	if (_dialog.isForum && !_topics.empty()) {
+		block.append("<a class=\"pagination block_link\" href=\"topics.html\">"
+			"Topics</a>");
+	}
 	if (index > 0) {
-		const auto previousPath = messagesFile(index - 1);
-		block.append(_chat->pushTag("a", {
+		const auto previousPath = messagesFile(index - 1, history.topicId);
+		block.append(history.file->pushTag("a", {
 			{ "class", "pagination block_link" },
 			{ "href", previousPath.toUtf8() }
 			}));
 		block.append("Previous messages");
-		block.append(_chat->popTag());
+		block.append(history.file->popTag());
 	}
-	return _chat->writeBlock(block);
+	return history.file->writeBlock(block);
 }
 
 void HtmlWriter::pushSection(
@@ -6773,9 +6858,12 @@ Result HtmlWriter::writeSections() {
 	return _summary->writeBlock(block);
 }
 
-QByteArray HtmlWriter::wrapMessageLink(int messageId, QByteArray text) {
-	const auto it = ranges::lower_bound(_lastMessageIdsPerFile, messageId);
-	if (it == end(_lastMessageIdsPerFile)) {
+QByteArray HtmlWriter::wrapMessageLink(
+		const History &history,
+		int messageId,
+		QByteArray text) {
+	const auto it = ranges::lower_bound(history.lastIds, messageId);
+	if (it == end(history.lastIds)) {
 		return "<a href=\"#go_to_message"
 			+ Data::NumberToString(messageId)
 			+ "\" onclick=\"return GoToMessage("
@@ -6783,8 +6871,8 @@ QByteArray HtmlWriter::wrapMessageLink(int messageId, QByteArray text) {
 			+ ")\">"
 			+ text + "</a>";
 	} else {
-		const auto index = it - begin(_lastMessageIdsPerFile);
-		return "<a href=\"" + messagesFile(index).toUtf8()
+		const auto index = it - begin(history.lastIds);
+		return "<a href=\"" + messagesFile(index, history.topicId).toUtf8()
 			+ "#go_to_message"
 			+ Data::NumberToString(messageId)
 			+ "\">"
@@ -6793,23 +6881,23 @@ QByteArray HtmlWriter::wrapMessageLink(int messageId, QByteArray text) {
 	}
 }
 
-Result HtmlWriter::switchToNextChatFile(int index) {
-	Expects(_chat != nullptr);
+Result HtmlWriter::switchToNextChatFile(History &history, int index) {
+	Expects(history.file != nullptr);
 
-	const auto nextPath = messagesFile(index);
-	auto next = _chat->pushTag("a", {
+	const auto nextPath = messagesFile(index, history.topicId);
+	auto next = history.file->pushTag("a", {
 		{ "class", "pagination block_link" },
 		{ "href", nextPath.toUtf8() }
 	});
 	next.append("Next messages");
-	next.append(_chat->popTag());
-	if (const auto result = _chat->writeBlock(next); !result) {
+	next.append(history.file->popTag());
+	if (const auto result = history.file->writeBlock(next); !result) {
 		return result;
-	} else if (const auto end = _chat->close(); !end) {
+	} else if (const auto end = history.file->close(); !end) {
 		return end;
 	}
-	_chat = fileWithRelativePath(_dialog.relativePath + nextPath);
-	_chatFileEmpty = true;
+	history.file = fileWithRelativePath(_dialog.relativePath + nextPath);
+	history.empty = true;
 	return Result::Success();
 }
 
@@ -6861,8 +6949,11 @@ QString HtmlWriter::pathWithRelativePath(const QString &path) const {
 	return _settings.path + path;
 }
 
-QString HtmlWriter::messagesFile(int index) const {
-	return "messages"
+QString HtmlWriter::messagesFile(int index, int topicId) const {
+	const auto prefix = topicId
+		? ("topic_" + QString::number(topicId) + "_")
+		: QString();
+	return prefix + "messages"
 		+ (index > 0 ? QString::number(index + 1) : QString())
 		+ ".html";
 }

@@ -92,6 +92,16 @@ private:
 	using MediaData = details::MediaData;
 	class Wrap;
 	struct MessageInfo;
+	struct History {
+		int topicId = 0;
+		QByteArray title;
+		int count = 0;
+		int dateId = 0;
+		bool empty = true;
+		std::unique_ptr<MessageInfo> last;
+		std::unique_ptr<Wrap> file;
+		std::vector<int> lastIds;
+	};
 	enum class DialogsMode {
 		None,
 		Chats,
@@ -106,7 +116,7 @@ private:
 	[[nodiscard]] QString pathWithRelativePath(const QString &path) const;
 	[[nodiscard]] std::unique_ptr<Wrap> fileWithRelativePath(
 		const QString &path) const;
-	[[nodiscard]] QString messagesFile(int index) const;
+	[[nodiscard]] QString messagesFile(int index, int topicId = 0) const;
 
 	[[nodiscard]] Result writeSavedContacts(const Data::ContactsList &data);
 	[[nodiscard]] Result writeFrequentContacts(const Data::ContactsList &data);
@@ -115,8 +125,13 @@ private:
 	[[nodiscard]] Result writeWebSessions(const Data::SessionsList &data);
 
 	[[nodiscard]] Result validateDialogsMode(bool isLeftChannel);
-	[[nodiscard]] Result writeDialogOpening(int index);
-	[[nodiscard]] Result switchToNextChatFile(int index);
+	[[nodiscard]] Result writeDialogOpening(History &history, int index);
+	[[nodiscard]] Result writeHistory(
+		History &history,
+		const std::vector<const Data::Message*> &messages,
+		const Data::MessagesSlice &data);
+	[[nodiscard]] Result writeTopics();
+	[[nodiscard]] Result switchToNextChatFile(History &history, int index);
 	[[nodiscard]] Result writeEmptySinglePeer();
 
 	void pushSection(
@@ -142,6 +157,7 @@ private:
 	[[nodiscard]] QString profileMusicFilePath() const;
 
 	[[nodiscard]] QByteArray wrapMessageLink(
+		const History &history,
 		int messageId,
 		QByteArray text);
 
@@ -178,13 +194,9 @@ private:
 	Data::DialogInfo _dialog;
 	DialogsMode _dialogsMode = DialogsMode::None;
 
-	int _messagesCount = 0;
-	std::unique_ptr<MessageInfo> _lastMessageInfo;
-	int _dateMessageId = 0;
 	std::unique_ptr<Wrap> _chats;
-	std::unique_ptr<Wrap> _chat;
-	std::vector<int> _lastMessageIdsPerFile;
-	bool _chatFileEmpty = false;
+	History _history;
+	std::map<int, History> _topics;
 
 };
 

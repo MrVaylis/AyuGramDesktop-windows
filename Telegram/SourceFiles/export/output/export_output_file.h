@@ -26,6 +26,10 @@ public:
 	[[nodiscard]] int64 size() const;
 	[[nodiscard]] bool empty() const;
 
+	void suspend() {
+		_file.reset();
+	}
+
 	[[nodiscard]] Result writeBlock(const QByteArray &block);
 	[[nodiscard]] Result writeMediaBlock(
 		const QByteArray &block,

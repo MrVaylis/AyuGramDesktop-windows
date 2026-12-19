@@ -16,6 +16,7 @@ struct GeoPointLocation;
 #include "core/mime_type.h"
 #include "core/utils.h"
 #include "data/data_location.h"
+#include <algorithm>
 #include <QtCore/QDateTime>
 #include <QtCore/QTimeZone>
 #include <QtCore/QRegularExpression>
@@ -3506,6 +3507,24 @@ void FinalizeDialogsInfo(DialogsInfo &info, const Settings &settings) {
 		dialog.relativePath = "chats/chat_" + number + '/';
 		dialog.onlyMyMessages = true;
 	}
+}
+
+void PrepareForumPage(MessagesSlice &slice, int32 afterId) {
+	auto &list = slice.list;
+	std::erase_if(list, [&](const Message &message) {
+		return message.id <= afterId;
+	});
+	const auto less = [](const Message &a, const Message &b) {
+		return a.id < b.id;
+	};
+	if (!std::is_sorted(list.begin(), list.end(), less)) {
+		std::stable_sort(list.begin(), list.end(), less);
+	}
+	list.erase(std::unique(list.begin(), list.end(), [](
+			const Message &a,
+			const Message &b) {
+		return a.id == b.id;
+	}), list.end());
 }
 
 void ApplyForumTopics(

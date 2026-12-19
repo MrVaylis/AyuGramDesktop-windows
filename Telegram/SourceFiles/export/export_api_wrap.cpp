@@ -614,8 +614,6 @@ struct ApiWrap::TopicProcess : AbstractMessagesProcess {
 	FnMut<bool(int count)> start;
 
 	int32 offsetId = 0;
-	int totalCount = 0;
-	int processedCount = 0;
 };
 
 
@@ -2648,6 +2646,7 @@ void ApiWrap::requestMessagesSlice() {
 				data.vchats(),
 				_chatProcess->info.relativePath);
 			if (_chatProcess->info.isForum) {
+				Data::PrepareForumPage(slice, _chatProcess->largestIdPlusOne - 1);
 				Data::ApplyForumTopics(
 					slice,
 					_chatProcess->info.peerId,
@@ -3394,6 +3393,9 @@ void ApiWrap::requestTopicMessages(
 				_topicProcess->relativePath);
 		});
 
+		std::erase_if(rootSlice.list, [&](const Data::Message &message) {
+			return message.id != topicRootId || !message.date;
+		});
 		auto rootSlicePtr = std::make_shared<Data::MessagesSlice>(
 			std::move(rootSlice));
 
@@ -3418,8 +3420,8 @@ void ApiWrap::requestTopicMessages(
 					error("Unexpected messagesNotModified received.");
 					return;
 				}
-				_topicProcess->totalCount = count;
-				if (!_topicProcess->start(count)) {
+				const auto total = count + int(rootSlicePtr->list.size());
+				if (!_topicProcess->start(total)) {
 					return;
 				}
 
@@ -3458,9 +3460,7 @@ void ApiWrap::requestTopicMessagesSlice() {
 					data.vusers(),
 					data.vchats(),
 					_topicProcess->relativePath);
-				if (slice.list.empty()) {
-					_topicProcess->lastSlice = true;
-				}
+				Data::PrepareForumPage(slice, _topicProcess->offsetId);
 				loadTopicMessagesFiles(std::move(slice));
 			});
 		});
@@ -3632,16 +3632,12 @@ void ApiWrap::finishTopicMessagesSlice() {
 	auto slice = *base::take(_topicProcess->slice);
 	if (!slice.list.empty()) {
 		_topicProcess->offsetId = slice.list.back().id;
-		_topicProcess->processedCount += slice.list.size();
 		if (!_topicProcess->handleSlice(std::move(slice))) {
 			return;
 		}
 	}
 
-	const auto reachedTotal = _topicProcess->totalCount > 0
-		&& _topicProcess->processedCount >= _topicProcess->totalCount;
-
-	if (!_topicProcess->lastSlice && !reachedTotal) {
+	if (!_topicProcess->lastSlice) {
 		requestTopicMessagesSlice();
 	} else {
 		finishTopicMessages();

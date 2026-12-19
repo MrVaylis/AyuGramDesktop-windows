@@ -1455,6 +1455,8 @@ struct MessagesSlice {
 	std::map<PeerId, Peer> peers;
 };
 
+void PrepareForumPage(MessagesSlice &slice, int32 afterId);
+
 void ApplyForumTopics(
 	MessagesSlice &slice,
 	PeerId peerId,

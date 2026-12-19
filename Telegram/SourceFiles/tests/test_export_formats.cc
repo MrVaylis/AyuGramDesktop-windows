@@ -1618,6 +1618,31 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	return {};
 }
 
+[[nodiscard]] QString CheckForumPages(const Outputs &) {
+	auto slice = MessagesSlice();
+	const auto append = [&](int id) {
+		slice.list.emplace_back().id = id;
+	};
+	append(10);
+	for (auto id = 11; id <= 110; ++id) {
+		append(id);
+	}
+	PrepareForumPage(slice, 10);
+	if (slice.list.size() != 100 || slice.list.back().id != 110) {
+		return u"root repeated or first page truncated"_q;
+	}
+	slice.list.clear();
+	append(110);
+	append(112);
+	append(112);
+	PrepareForumPage(slice, 110);
+	if (slice.list.size() != 1 || slice.list.front().id != 112) {
+		return u"missing or duplicated last reply"_q;
+	}
+	PrepareForumPage(slice, 112);
+	return slice.list.empty() ? QString() : u"repeated page did not end"_q;
+}
+
 [[nodiscard]] QString CheckForum(const Outputs &) {
 	const auto directory = QTemporaryDir();
 	if (!directory.isValid()) {
@@ -1703,6 +1728,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		{ "export.lifecycle", CheckLifecycle },
 		{ "export.dialogs", CheckDialogs },
 		{ "export.forum", CheckForum },
+		{ "export.forum-pages", CheckForumPages },
 		{ "sequence.streamOrder", CheckStreamOrder },
 		{ "sequence.sliceSeamJoin", CheckSliceSeamJoin },
 		{ "sequence.pageOneLast", CheckPageOneLast },

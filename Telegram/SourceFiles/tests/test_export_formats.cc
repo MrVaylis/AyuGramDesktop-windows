@@ -536,6 +536,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 
 [[nodiscard]] MessagesSlice PrepareSlice(
 		ParseMediaContext &context,
+		ForumTopicTitles &titles,
 		const DialogFixture &fixture,
 		const SliceFixture &slice,
 		const QString &folder,
@@ -567,6 +568,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		&Message::id);
 	if (fixture.info.isForum) {
 		ApplyForumTopics(
+			titles,
 			result,
 			fixture.info.peerId,
 			MTP_vector<MTPForumTopic>(0));
@@ -607,10 +609,12 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		auto context = ParseMediaContext{
 			.selfPeerId = fixture.selfPeerId,
 		};
+		auto titles = ForumTopicTitles();
 		auto &parsed = outputs.parsed.emplace_back();
 		for (const auto &messages : fixture.slices) {
 			auto slice = PrepareSlice(
 				context,
+				titles,
 				fixture,
 				messages,
 				dialog.relativePath,
@@ -1718,6 +1722,7 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		|| !menu.contains("A &amp; B #10 (3)")
 		|| !menu.contains("A &amp; B #11 (2)")
 		|| !menu.contains("topic_1_messages.html")
+		|| !first.contains("Fixture Group / Topic #10")
 		|| !first.contains("Nested post")
 		|| !first.contains("Direct post")
 		|| first.contains("General post")
@@ -1735,6 +1740,9 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	}
 	for (const auto &[id, message] : json.front().messages) {
 		const auto topic = (id >= 20) ? 1 : (id == 11 || id == 14) ? 11 : 10;
+		if (id < 20 && message.value(u"topic_title"_q).toString() != u"A & B"_q) {
+			return u"lost topic title across pages"_q;
+		}
 		if (id == 14
 			&& (!message.value(u"closed"_q).toBool()
 				|| message.value(u"hidden"_q).toBool(true)

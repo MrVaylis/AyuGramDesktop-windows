@@ -594,6 +594,7 @@ struct ApiWrap::AbstractMessagesProcess {
 
 struct ApiWrap::ChatProcess : AbstractMessagesProcess {
 	Data::DialogInfo info;
+	Data::ForumTopicTitles topicTitles;
 
 	FnMut<bool(const Data::DialogInfo &)> start;
 
@@ -2652,6 +2653,7 @@ void ApiWrap::requestMessagesSlice() {
 			if (_chatProcess->info.isForum) {
 				Data::PrepareForumPage(slice, _chatProcess->largestIdPlusOne - 1);
 				Data::ApplyForumTopics(
+					_chatProcess->topicTitles,
 					slice,
 					_chatProcess->info.peerId,
 					data.vtopics());

@@ -6797,7 +6797,7 @@ Result HtmlWriter::writeDialogOpening(History &history, int index) {
 		: (_dialog.name + ' ' + _dialog.lastName);
 	auto block = history.file->pushHeader(
 		history.topicId
-			? (history.title + " #" + Data::NumberToString(history.topicId))
+			? (_dialog.name + " / Topic #" + Data::NumberToString(history.topicId))
 			: name,
 		history.topicId
 			? (_dialog.relativePath + "topics.html")

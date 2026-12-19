@@ -1459,7 +1459,15 @@ struct MessagesSlice {
 
 void PrepareForumPage(MessagesSlice &slice, int32 afterId);
 
+struct ForumTopicTitle {
+	Utf8String text;
+	bool fromServer = false;
+};
+
+using ForumTopicTitles = std::map<int32, ForumTopicTitle>;
+
 void ApplyForumTopics(
+	ForumTopicTitles &titles,
 	MessagesSlice &slice,
 	PeerId peerId,
 	const MTPVector<MTPForumTopic> &topics);

@@ -3540,14 +3540,14 @@ void PrepareForumPage(MessagesSlice &slice, int32 afterId) {
 }
 
 void ApplyForumTopics(
+		ForumTopicTitles &titles,
 		MessagesSlice &slice,
 		PeerId peerId,
 		const MTPVector<MTPForumTopic> &topics) {
-	auto titles = std::map<int32, Utf8String>();
 	for (const auto &topic : topics.v) {
 		topic.match([&](const MTPDforumTopic &data) {
 			if (ParsePeerId(data.vpeer()) == peerId && !data.is_title_missing()) {
-				titles.emplace(data.vid().v, ParseString(data.vtitle()));
+				titles[data.vid().v] = { ParseString(data.vtitle()), true };
 			}
 		}, [](const MTPDforumTopicDeleted &) {
 		});
@@ -3563,9 +3563,11 @@ void ApplyForumTopics(
 		if (!message.topicId) {
 			message.topicId = 1;
 		}
-		if (const auto i = titles.find(message.topicId); i != titles.end()) {
-			message.topicTitle = i->second;
+		auto &title = titles[message.topicId];
+		if (!title.fromServer && !message.topicTitle.isEmpty()) {
+			title.text = message.topicTitle;
 		}
+		message.topicTitle = title.text;
 	}
 }
 

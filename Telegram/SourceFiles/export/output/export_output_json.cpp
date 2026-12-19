@@ -1534,12 +1534,16 @@ QByteArray SerializeMessage(
 	const auto topicId = message.topicId
 		? NumberToString(message.topicId)
 		: QByteArray();
+	const auto topicTitle = message.topicTitle.isEmpty()
+		? QByteArray()
+		: SerializeString(message.topicTitle);
 	if (v::is<UnsupportedMedia>(message.media.content)
 		&& !message.richMessage) {
 		return SerializeObject(context, {
 			{ "id", Data::NumberToString(message.id) },
 			{ "type", SerializeString("unsupported") },
-			{ "topic_id", topicId }
+			{ "topic_id", topicId },
+			{ "topic_title", topicTitle }
 		});
 	}
 
@@ -1561,9 +1565,7 @@ QByteArray SerializeMessage(
 	auto values = std::vector<std::pair<QByteArray, QByteArray>>{
 	{ "id", NumberToString(message.id) },
 	{ "topic_id", topicId },
-	{ "topic_title", message.topicTitle.isEmpty()
-		? QByteArray()
-		: SerializeString(message.topicTitle) },
+	{ "topic_title", topicTitle },
 	{
 		"type",
 		SerializeString(!v::is_null(message.action.content)

@@ -595,6 +595,7 @@ struct ApiWrap::AbstractMessagesProcess {
 struct ApiWrap::ChatProcess : AbstractMessagesProcess {
 	Data::DialogInfo info;
 	Data::ForumTopicTitles topicTitles;
+	std::set<int> verifyEmptySplits;
 
 	FnMut<bool(const Data::DialogInfo &)> start;
 
@@ -1992,10 +1993,12 @@ void ApiWrap::requestMessagesRangeCount(
 			return;
 		}
 		// Поиск может не вернуть служебные сообщения из истории форума.
-		const auto checkHistory = !count
+		if (!count
 			&& _chatProcess->info.isForum
-			&& !_chatProcess->info.onlyMyMessages;
-		const auto eligible = checkHistory ? totalCount : std::min(count, totalCount);
+			&& !_chatProcess->info.onlyMyMessages) {
+			_chatProcess->verifyEmptySplits.insert(localSplitIndex);
+		}
+		const auto eligible = std::min(count, totalCount);
 		messagesCountLoaded(
 			localSplitIndex,
 			eligible,
@@ -2594,9 +2597,9 @@ void ApiWrap::appendChatsSlice(
 void ApiWrap::requestMessagesSlice() {
 	Expects(_chatProcess != nullptr);
 
-	const auto count = _chatProcess->info.messagesCountPerSplit[
-		_chatProcess->localSplitIndex];
-	if (!count) {
+	const auto index = _chatProcess->localSplitIndex;
+	const auto count = _chatProcess->info.messagesCountPerSplit[index];
+	if (!count && !_chatProcess->verifyEmptySplits.contains(index)) {
 		startMessagesSlice({});
 		return;
 	}

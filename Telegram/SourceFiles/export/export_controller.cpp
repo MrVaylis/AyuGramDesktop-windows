@@ -625,6 +625,13 @@ void ControllerObject::exportNextDialog() {
 			if (ioCatchError(_writer->writeDialogEnd())) {
 				return;
 			}
+			if (_settings.onlySinglePeer()
+				&& info->isForum
+				&& _messagesWritten > _messagesCount) {
+				_messagesSkippedByDate = std::max<int64>(
+					0,
+					_messagesSkippedByDate + _messagesCount - _messagesWritten);
+			}
 			exportNextDialog();
 		});
 		return;

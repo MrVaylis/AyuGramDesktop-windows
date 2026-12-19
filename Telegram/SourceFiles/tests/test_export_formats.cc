@@ -565,6 +565,12 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 		std::move(result.list),
 		DirectMessages(slice),
 		&Message::id);
+	if (fixture.info.isForum) {
+		ApplyForumTopics(
+			result,
+			fixture.info.peerId,
+			MTP_vector<MTPForumTopic>(0));
+	}
 	EmulateDownloads(result, slice);
 	return result;
 }
@@ -1612,10 +1618,91 @@ void EmulateDownloads(MessagesSlice &result, const SliceFixture &slice) {
 	return {};
 }
 
+[[nodiscard]] QString CheckForum(const Outputs &) {
+	const auto directory = QTemporaryDir();
+	if (!directory.isValid()) {
+		return directory.errorString();
+	}
+	const auto root = directory.path() + '/';
+	const auto settings = FixtureSettings(root);
+	auto forum = GroupDialog();
+	forum.info.isForum = true;
+	forum.slices.clear();
+	const auto create = [&](int id) {
+		return MTP_messageService(
+			MTP_flags(MTPDmessageService::Flag::f_from_id),
+			MTP_int(id),
+			peerToMTP(peerFromUser(UserId(kAliceId))),
+			peerToMTP(forum.info.peerId),
+			MTPPeer(),
+			MTPMessageReplyHeader(),
+			MTP_int(kMessageDate),
+			MTP_messageActionTopicCreate(
+				MTP_flags(0),
+				MTP_string("A & B"),
+				MTP_int(0),
+				MTP_long(0)),
+			MTPMessageReactions(),
+			MTPint());
+	};
+	auto direct = GroupText(12, 1, kAliceId, "Direct post");
+	direct.replyToId = direct.topicId = 10;
+	auto nested = GroupText(13, 2, kAliceId, "Nested post");
+	nested.replyToId = 12;
+	nested.topicId = 10;
+	forum.slices.push_back({ .wire = { create(10), create(11) } });
+	forum.slices.push_back({
+		.wire = { TextMessage(direct), TextMessage(nested) },
+	});
+	auto &general = forum.slices.emplace_back();
+	for (auto i = 0; i <= kMessagesPerPage; ++i) {
+		general.wire.push_back(TextMessage(
+			GroupText(20 + i, 3 + i, kAliceId, "General post")));
+	}
+	auto info = DialogsInfo();
+	info.chats.push_back(forum.info);
+	FinalizeDialogsInfo(info, settings);
+	auto outputs = Outputs();
+	if (const auto error = WriteExport(settings, info, { forum }, outputs);
+		!error.isEmpty()) {
+		return error;
+	}
+	const auto folder = root + info.chats.front().relativePath;
+	const auto menu = ReadFile(folder + "topics.html");
+	const auto first = ReadFile(folder + "topic_10_messages.html");
+	const auto second = ReadFile(folder + "topic_11_messages.html");
+	if (!ReadFile(folder + "messages.html").contains("topics.html")
+		|| !menu.contains("A &amp; B #10 (3)")
+		|| !menu.contains("A &amp; B #11 (1)")
+		|| !menu.contains("topic_1_messages.html")
+		|| !first.contains("Nested post")
+		|| !first.contains("Direct post")
+		|| first.contains("General post")
+		|| second.isEmpty()
+		|| second.contains("Direct post")
+		|| !ReadFile(folder + "topic_1_messages2.html").contains(
+			"topic_1_messages.html")) {
+		return u"incorrect forum menu, grouping or pagination"_q;
+	}
+	const auto json = IndexJson(QJsonDocument::fromJson(
+		ReadFile(root + "result.json")).object());
+	if (json.size() != 1 || json.front().messages.size() != kMessagesPerPage + 5) {
+		return u"incomplete forum JSON"_q;
+	}
+	for (const auto &[id, message] : json.front().messages) {
+		const auto topic = (id >= 20) ? 1 : (id == 11) ? 11 : 10;
+		if (message.value(u"topic_id"_q).toInt() != topic) {
+			return u"incorrect topic for %1"_q.arg(id);
+		}
+	}
+	return {};
+}
+
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "export.lifecycle", CheckLifecycle },
 		{ "export.dialogs", CheckDialogs },
+		{ "export.forum", CheckForum },
 		{ "sequence.streamOrder", CheckStreamOrder },
 		{ "sequence.sliceSeamJoin", CheckSliceSeamJoin },
 		{ "sequence.pageOneLast", CheckPageOneLast },
@@ -1689,7 +1776,7 @@ MTPMessage TextMessage(const TextFixture &data) {
 		MTPlong(),
 		MTPPeer(),
 		(data.replyToId
-			? ReplyHeader(data.replyToId, data.replyToPeerId)
+			? ReplyHeader(data.replyToId, data.replyToPeerId, data.topicId)
 			: MTPMessageReplyHeader()),
 		MTP_int(data.date),
 		MTP_string(data.text),
@@ -1737,16 +1824,21 @@ MTPDocument DocumentFixture(
 			MTP_documentAttributeFilename(MTP_string(name))));
 }
 
-MTPMessageReplyHeader ReplyHeader(int32 id, PeerId peerId) {
+MTPMessageReplyHeader ReplyHeader(
+		int32 id,
+		PeerId peerId,
+		int32 topicId) {
 	using Flag = MTPDmessageReplyHeader::Flag;
 	return MTP_messageReplyHeader(
 		MTP_flags(Flag::f_reply_to_msg_id
+			| (topicId ? Flag::f_forum_topic : Flag())
+			| ((topicId && topicId != id) ? Flag::f_reply_to_top_id : Flag())
 			| (peerId ? Flag::f_reply_to_peer_id : Flag())),
 		MTP_int(id),
 		peerId ? MTPPeer(peerToMTP(peerId)) : MTPPeer(),
 		MTPMessageFwdHeader(),
 		MTPMessageMedia(),
-		MTPint(),
+		MTP_int(topicId),
 		MTPstring(),
 		MTPVector<MTPMessageEntity>(),
 		MTPint(),

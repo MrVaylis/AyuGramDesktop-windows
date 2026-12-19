@@ -44,6 +44,7 @@ struct TextFixture {
 	PeerId peerId = 0;
 	int32 replyToId = 0;
 	PeerId replyToPeerId = 0;
+	int32 topicId = 0;
 	const char *text = nullptr;
 	std::optional<MTPMessageFwdHeader> forward;
 	std::optional<MTPMessageMedia> media;
@@ -132,7 +133,8 @@ struct ActionRow {
 [[nodiscard]] MTPMessage TextMessage(const TextFixture &data);
 [[nodiscard]] MTPMessageReplyHeader ReplyHeader(
 	int32 id,
-	PeerId peerId = 0);
+	PeerId peerId = 0,
+	int32 topicId = 0);
 [[nodiscard]] const QByteArray &OutputFile(
 	const Outputs &outputs,
 	const char *path);

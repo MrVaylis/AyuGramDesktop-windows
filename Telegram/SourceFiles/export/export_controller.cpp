@@ -800,6 +800,11 @@ void ControllerObject::exportTopic() {
 			return true;
 		},
 		[=](Data::MessagesSlice &&slice) {
+			const auto title = _topicTitle.toUtf8();
+			for (auto &message : slice.list) {
+				message.topicId = _topicRootId;
+				message.topicTitle = title;
+			}
 			if (ioCatchError(_writer->writeDialogSlice(slice))) {
 				return false;
 			}

@@ -1824,7 +1824,7 @@ int Message::marginTop() const {
 	}
 	result += displayedDateHeight();
 	if (const auto bar = Get<UnreadBar>()) {
-		if (!AyuFeatures::MessageShot::isTakingShot()) {
+		if (!AyuFeatures::MessageShot::isTakingShot() && !isHidden()) {
 			result += bar->height();
 		}
 	}
@@ -1889,7 +1889,7 @@ void Message::draw(QPainter &p, PaintContext context) const {
 	const auto stm = context.messageStyle();
 	const auto bubble = drawBubble();
 
-	if (const auto bar = Get<UnreadBar>()) {
+	if (const auto bar = isHidden() ? nullptr : Get<UnreadBar>()) {
 		auto unreadbarh = bar->height();
 		auto aboveh = 0;
 		if (const auto date = Get<DateBadge>()) {

@@ -1,29 +1,19 @@
-# AyuGram Desktop 7.3.4 for Windows
+# Что изменилось в Windows-форке
 
-This release combines the AyuGram features from the People-11 and PH4N7OMx forks with Telegram Desktop 7.3.4 beta and the subsequent upstream fixes through `5ff615713d2178b8458e201778d23d7abe78db9b`.
+## 7.5.3-fork: изменения в ветке dev
 
-## Emoji ID actions
+Базовая версия в [метаданных сборки](../Telegram/build/version) и [заголовке приложения](../Telegram/SourceFiles/core/version.h) остаётся **7.5.3**. В ветку `dev` выборочно перенесены пять исправлений интерфейса из AyuGram; это не полное слияние веток.
 
-- **Copy with emoji IDs / Копировать с emoji ID** copies a message or selected text with each custom emoji replaced by its decimal Telegram document ID.
-- **Copy emoji ID / Копировать emoji ID** copies the ID of the custom emoji under the pointer.
-- The actions cover message text, captions, grouped messages, large custom emoji, AyuGram message history and the administrator log.
-- Ordinary Unicode emoji remain unchanged: they do not have Telegram custom-emoji document IDs.
-- Both actions have bundled translations in all 27 supported locales, including Russian and English. They remain available if the remote language server cannot be reached.
-- Copying with emoji IDs also works in the legacy history context menu used by direct chats; emoji pack menus show each owner and ID action once.
+| Изменение | Как проявляется | Коммит форка |
+|---|---|---|
+| Голосовые сообщения | Отрисовка кнопки расшифровки сохраняет исходную прозрачность; анимация не меняет прозрачность остальных элементов. | [a8328602f9](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/a8328602f9546fd2347ca6db30429dbdd3f5732f) |
+| Вложения в темах | Меню вложений обновляется в темах и учитывает настройку показа всплывающей панели. | [30b5927e19](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/30b5927e1953400742700f2782c90576aeda6fb7) |
+| Медиасообщения | При отключённом хвостике пузыря нижний угол медиа тоже становится скруглённым. | [77ceb430d9](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/77ceb430d9088ac769569de2143ffefb9fb54305) |
+| Аватары в списке | Исправлено смещение аватара с нестандартными углами и обводкой истории. | [a17c9578dc](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/a17c9578dc5c78a470ac93ddfe7ce8d0a76bfb3a) |
+| Служебные сообщения | К аватару в служебном сообщении применяется нужная форма углов. | [6a350c1c2d](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/6a350c1c2ded5d3495586b5cf0c0cc54b0e7a8e1) |
 
-## AyuGram features and compatibility
+Это описание изменений исходников. В рамках обновления документации клиент не собирали, а эти сценарии не проверяли в запущенном приложении. Наличие коммита не означает, что соответствующий установщик уже есть в [релизах](https://github.com/MrVaylis/AyuGramDesktop-windows/releases).
 
-- Includes the applicable People-11 Qt 6 rendering, scrolling and Transfer Boost changes.
-- Includes PH4N7OMx message duplicate grouping, extended filters, notification controls, deleted-chat preservation, public-avatar recovery, account-registration estimates and music improvements.
-- Preserves AyuGram application names, Windows application ID, local Premium emoji support, appearance settings and message-history features.
-- Updates the Telegram base and rebases the AyuGram UI, style generator and syntax-highlighter patches on the pinned dependencies.
-- Uses static Qt 6.11.2 for Windows x64.
-- Incorporates upstream Windows window-position and fullscreen fixes, WebView camera/microphone permissions, bot-forum link handling, message-list accessibility, sticker ordering, and instant-view copy corrections.
+## Ранее добавленные действия с эмодзи
 
-The source-level integration decisions, donor revisions and the reasons for excluding redundant memory9596 changes are recorded in [the integration report](https://github.com/MrVaylis/AyuGramDesktop-windows/blob/dev/docs/INTEGRATION_7_3_4.md).
-
-## Distribution
-
-The Windows packages include a portable ZIP and a per-user installer. The binaries are unsigned. Updates for this fork are installed manually from this repository's releases; Telegram's official updater is disabled.
-
-The build manifest records the source commit, dependency revisions, patch hashes and Windows smoke-test results. Account login and interactive emoji behavior are not part of the unattended smoke test.
+«Копировать с emoji ID» заменяет пользовательские эмодзи в копии текста их десятичными Telegram ID. «Копировать emoji ID» работает с отдельным пользовательским эмодзи под указателем. Обе команды оставляют само сообщение без изменений. Обычные Unicode-эмодзи не имеют такого ID.

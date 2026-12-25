@@ -2,7 +2,7 @@
 
 ## 7.5.3-fork: изменения в ветке dev
 
-Базовая версия в [метаданных сборки](../Telegram/build/version) и [заголовке приложения](../Telegram/SourceFiles/core/version.h) остаётся **7.5.3**. В ветку `dev` выборочно перенесены пять исправлений интерфейса из AyuGram; это не полное слияние веток.
+Базовая версия в [метаданных сборки](../Telegram/build/version) и [заголовке приложения](../Telegram/SourceFiles/core/version.h) остаётся **7.5.3**. В `dev` выборочно перенесены исправления AyuGram. Это не полное слияние веток.
 
 | Изменение | Как проявляется | Коммит форка |
 |---|---|---|
@@ -11,6 +11,9 @@
 | Медиасообщения | При отключённом хвостике пузыря нижний угол медиа тоже становится скруглённым. | [77ceb430d9](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/77ceb430d9088ac769569de2143ffefb9fb54305) |
 | Аватары в списке | Исправлено смещение аватара с нестандартными углами и обводкой истории. | [a17c9578dc](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/a17c9578dc5c78a470ac93ddfe7ce8d0a76bfb3a) |
 | Служебные сообщения | К аватару в служебном сообщении применяется нужная форма углов. | [6a350c1c2d](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/6a350c1c2ded5d3495586b5cf0c0cc54b0e7a8e1) |
+| Кнопки каналов | В каналах с лентой новостей настройка нижней кнопки снова позволяет выбрать уведомления или обсуждение. | [c3e94f7630](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/c3e94f76305b4e454e3e515b62a3901d20622376) |
+| Сведения о медиа | Показан MIME-тип из сообщения, без повторного определения по системной базе. | [71f61ee07b](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/71f61ee07b0169c0aa6433c7a28e5698687e1c55) |
+| Обложки iTunes | Поиск корректнее сопоставляет нескольких исполнителей и кэширует результаты поиска треков. | [e8bc1e3fb6](https://github.com/MrVaylis/AyuGramDesktop-windows/commit/e8bc1e3fb631958ce1eb87f8d9ec6ef44d1ddbe4) |
 
 Это описание изменений исходников. В рамках обновления документации клиент не собирали, а эти сценарии не проверяли в запущенном приложении. Наличие коммита не означает, что соответствующий установщик уже есть в [релизах](https://github.com/MrVaylis/AyuGramDesktop-windows/releases).
 

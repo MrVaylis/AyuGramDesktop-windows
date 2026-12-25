@@ -14,7 +14,7 @@ This is a Windows fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDe
 
 ## Windows fork features
 
-The context menu can copy text with numeric custom emoji IDs or copy the ID of the emoji under the pointer. Ordinary Unicode emoji do not have a Telegram document ID. Five selective upstream fixes affect voice messages, the attachments menu in topics, message corners and avatars. See the [Windows source notes](docs/windows-release-notes.md) for individual commits and [changelog.txt](changelog.txt) for project history.
+The context menu can copy text with numeric custom emoji IDs or copy the ID of the emoji under the pointer. Ordinary Unicode emoji do not have a Telegram document ID. Selected upstream fixes cover voice messages, topic attachments, message corners and avatars. A second batch updates channel buttons, the MIME type in message details and iTunes artwork lookup. See the [Windows source notes](docs/windows-release-notes.md) for individual commits and [changelog.txt](changelog.txt) for project history.
 
 <h3>
   <details>
